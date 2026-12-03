@@ -1,6 +1,6 @@
 import { nodeConfig } from "./node-config.js";
 
-const COMPONENTS_API_URL = "http://localhost:3000/components";
+const COMPONENTS_API_URL = "http://127.0.0.1:3000/components";
 
 function createComponentTool(component) {
     const config = nodeConfig[component.type];
@@ -54,7 +54,7 @@ export async function loadComponents(container, showToast) {
         }
     } catch (error) {
         container.textContent = "Não foi possível carregar os componentes.";
-        showToast("Falha ao carregar componentes. Verifique se o json-server está ativo.");
+        showToast("Falha ao carregar componentes. Verifique se o backend local está ativo.");
         console.error("Could not load components:", error);
     }
 }
