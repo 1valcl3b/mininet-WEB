@@ -59,7 +59,26 @@
                         <button id="about-button" role="menuitem">About Mininet-WEB</button>
                     </div>
                 </div>
+                <div class="menu-item">
+                    <button class="menu-button" data-menu-target="project-menu" aria-expanded="false" aria-haspopup="true">Project</button>
+                    <div id="project-menu" class="dropdown-menu" role="menu">
+                        <button id="project-history-button" role="menuitem" disabled>Configuration History</button>
+                        <button id="project-delete-button" role="menuitem" disabled>Delete Project</button>
+                        <button id="logs-button" role="menuitem" disabled>Activity Log</button>
+                    </div>
+                </div>
             </nav>
+
+            <div class="workspace-account">
+                <select id="project-select" aria-label="Projeto atual" disabled>
+                    <option value="">Rascunho local</option>
+                </select>
+                <button id="project-new-button" type="button">Novo projeto</button>
+                <button id="project-save-button" type="button">Salvar</button>
+                <button id="account-button" type="button">Entrar</button>
+                <span id="account-name" hidden></span>
+                <button id="signout-button" type="button" hidden>Sair</button>
+            </div>
         </header>
 
         <!-- area principal -->
@@ -143,6 +162,73 @@
 
         <div id="toast" class="toast"></div>
     </div>
+
+        <dialog id="account-dialog" class="app-dialog">
+            <form id="account-form" class="dialog-form">
+                <div class="dialog-heading">
+                    <div>
+                        <span class="eyebrow">MININET-WEB</span>
+                        <h2 id="account-title">Entrar</h2>
+                    </div>
+                    <button id="account-close-button" class="dialog-close" type="button" aria-label="Fechar">×</button>
+                </div>
+                <label>Usuário
+                    <input id="account-username-input" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+">
+                </label>
+                <label>Senha
+                    <input id="account-password-input" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="72">
+                </label>
+                <p id="account-error" class="dialog-error" role="alert" hidden></p>
+                <button id="account-submit-button" class="dialog-primary" type="submit">Entrar</button>
+                <button id="account-mode-button" class="dialog-secondary" type="button">Criar uma conta</button>
+            </form>
+        </dialog>
+
+        <dialog id="project-dialog" class="app-dialog">
+            <form id="project-form" class="dialog-form">
+                <div class="dialog-heading">
+                    <div>
+                        <span class="eyebrow">PROJETO</span>
+                        <h2>Novo projeto</h2>
+                    </div>
+                    <button id="project-close-button" class="dialog-close" type="button" aria-label="Fechar">×</button>
+                </div>
+                <label>Nome
+                    <input id="project-name-input" name="name" required minlength="1" maxlength="80" autocomplete="off">
+                </label>
+                <label>Descrição
+                    <textarea id="project-description-input" name="description" maxlength="500" rows="3"></textarea>
+                </label>
+                <p id="project-error" class="dialog-error" role="alert" hidden></p>
+                <button class="dialog-primary" type="submit">Criar projeto</button>
+            </form>
+        </dialog>
+
+        <dialog id="history-dialog" class="app-dialog wide-dialog">
+            <div class="dialog-form">
+                <div class="dialog-heading">
+                    <div>
+                        <span class="eyebrow">CONFIGURAÇÃO</span>
+                        <h2>Histórico do projeto</h2>
+                    </div>
+                    <button id="history-close-button" class="dialog-close" type="button" aria-label="Fechar">×</button>
+                </div>
+                <div id="history-list" class="record-list"></div>
+            </div>
+        </dialog>
+
+        <dialog id="logs-dialog" class="app-dialog wide-dialog">
+            <div class="dialog-form">
+                <div class="dialog-heading">
+                    <div>
+                        <span class="eyebrow">AUDITORIA</span>
+                        <h2>Atividade recente</h2>
+                    </div>
+                    <button id="logs-close-button" class="dialog-close" type="button" aria-label="Fechar">×</button>
+                </div>
+                <div id="logs-list" class="record-list"></div>
+            </div>
+        </dialog>
 
     <input id="file-input" type="file" accept="application/json,.json" hidden>
     <script type="module" src="script.js"></script>

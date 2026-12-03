@@ -20,21 +20,33 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
 
 ## Execução local
 
-1. Instale o Mininet e o Python 3 no Linux. A topologia é executada pelo backend local com privilégios de administrador.
+1. Instale o Mininet e o Python 3 no Linux. O backend é local, fica vinculado a `127.0.0.1` e pede autorização `sudo` no terminal quando uma topologia for iniciada.
 
-2. No diretório `mininet-web-backend`, inicie a API em um terminal interativo:
+2. Configure e inicie a API:
 
   ```sh
-  npm start
+  cd mininet-web-backend
+  cp .env.example .env
+  npm install
+  npm run db:deploy
+  npm run dev
   ```
 
-  Na primeira vez que clicar em **Start Topology**, o pedido de senha do `sudo` aparecerá nesse terminal, não no navegador. Digite a senha diretamente no terminal. O backend valida a autenticação e inicia o script gerado com `sudo -n python3 topo.py`.
+  A primeira migration cria o SQLite em `mininet-web-backend/prisma/dev.db`. Mantenha o `.env` fora do Git e substitua `JWT_SECRET` por um segredo aleatório local.
 
-  O arquivo `mininet-web-backend/topo.py` é recriado a cada inicialização a partir da topologia validada. O botão **Stop Topology** envia um sinal de interrupção, chama `net.stop()` e remove somente os bridges OVS criados pela topologia atual.
+  Crie sua conta pelo botão **Entrar** na interface. Projetos, usuários, revisões de configuração e logs de auditoria são persistidos no banco. Cada usuário só pode acessar os próprios projetos. O arquivo `mininet-web-backend/topo.py` é gerado a cada inicialização a partir da configuração validada.
 
-  O diagrama também é salvo automaticamente no armazenamento local do navegador e restaurado ao reabrir a aplicação. `sudo mn -c` é uma recuperação manual global: use somente quando nenhuma outra topologia Mininet estiver ativa, pois ele também pode remover recursos de outros experimentos.
+  Ao iniciar uma topologia, o backend pede a senha `sudo` nesse terminal, não no navegador. **Stop Topology** envia um sinal de interrupção e chama `net.stop()`. Não exponha esta API à rede: ela controla recursos Mininet da máquina local.
 
-  O catálogo de componentes fica em `mininet-web-backend/db.json` e é servido em `http://127.0.0.1:3000/components`.
+3. Sirva o conteúdo de `mininet-web-frontend` por HTTP (por exemplo, com a extensão Live Server do VS Code) e abra a página. O Live Server padrão (`localhost:5500`) já está permitido no `.env.example`.
 
-3. Sirva o conteúdo de `mininet-web-frontend` por HTTP (por exemplo, com a extensão Live Server do VS Code) e abra a página servida. O frontend usa a API local para carregar os componentes e controlar a topologia.
+4. Para verificar o backend:
+
+  ```sh
+  cd mininet-web-backend
+  npm test
+  npm run typecheck
+  ```
+
+  A documentação interativa fica em <http://127.0.0.1:3000/api/docs>.
 

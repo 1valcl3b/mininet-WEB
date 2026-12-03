@@ -1,6 +1,5 @@
 import { nodeConfig } from "./node-config.js";
-
-const COMPONENTS_API_URL = "http://127.0.0.1:3000/components";
+import { api } from "./api.js";
 
 function createComponentTool(component) {
     const config = nodeConfig[component.type];
@@ -27,12 +26,7 @@ function createComponentTool(component) {
 
 export async function loadComponents(container, showToast) {
     try {
-        const response = await fetch(COMPONENTS_API_URL);
-        if (!response.ok) {
-            throw new Error(`Request failed with status ${response.status}`);
-        }
-
-        const components = await response.json();
+        const components = await api.components();
         if (!Array.isArray(components)) {
             throw new Error("The components endpoint must return an array");
         }

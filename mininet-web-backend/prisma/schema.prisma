@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String                 @id @default(uuid())
+  username     String                 @unique
+  passwordHash String
+  createdAt    DateTime               @default(now())
+  projects     Project[]
+  revisions    ConfigurationHistory[]
+  logs         AuditLog[]
+}
+
+model Project {
+  id          String                 @id @default(uuid())
+  name        String
+  description String                 @default("")
+  topology    String                 @default("{\"version\":1,\"nodes\":[],\"links\":[]}")
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  userId      String
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revisions   ConfigurationHistory[]
+  logs        AuditLog[]
+
+  @@unique([userId, name])
+  @@index([userId, updatedAt])
+}
+
+model ConfigurationHistory {
+  id        String   @id @default(uuid())
+  version   Int
+  snapshot  String
+  createdAt DateTime @default(now())
+  projectId String
+  userId    String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@index([projectId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  details   String   @default("{}")
+  createdAt DateTime @default(now())
+  userId    String
+  projectId String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+}

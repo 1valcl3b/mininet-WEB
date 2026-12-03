@@ -1,2 +1,5 @@
 mininet-web-backend/node_modules/
 mininet-web-backend/topo.py
+mininet-web-backend/.env
+mininet-web-backend/prisma/*.db
+mininet-web-backend/dist/

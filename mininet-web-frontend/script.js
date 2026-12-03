@@ -1,5 +1,16 @@
 import {
     aboutButton,
+    accountButton,
+    accountCloseButton,
+    accountDialog,
+    accountUsernameInput,
+    accountError,
+    accountForm,
+    accountModeButton,
+    accountName,
+    accountPasswordInput,
+    accountSubmitButton,
+    accountTitle,
     activateLinkButton,
     applyPythonButton,
     cancelLinkButton,
@@ -12,7 +23,14 @@ import {
     exportPythonButton,
     fileInput,
     fitTopologyButton,
+    historyCloseButton,
+    historyDialog,
+    historyList,
     linkButton,
+    logsButton,
+    logsCloseButton,
+    logsDialog,
+    logsList,
     modeIndicator,
     newFileButton,
     openFileButton,
@@ -20,6 +38,17 @@ import {
     pythonCode,
     pythonPanel,
     pythonStatus,
+    projectCloseButton,
+    projectDeleteButton,
+    projectDescriptionInput,
+    projectDialog,
+    projectError,
+    projectForm,
+    projectHistoryButton,
+    projectNameInput,
+    projectNewButton,
+    projectSaveButton,
+    projectSelect,
     resetViewButton,
     runPingallButton,
     saveAsButton,
@@ -28,14 +57,18 @@ import {
     shortcutsButton,
     startTopologyButton,
     stopTopologyButton,
+    signoutButton,
     splitViewButton,
     toggleGridButton,
     workspaceContent
 } from "./modules/dom.js";
+import { api } from "./modules/api.js";
+import { session } from "./modules/session.js";
 import { createNode as buildNode } from "./modules/nodes.js";
 import { createLink as buildLink, updateLinks } from "./modules/links.js";
-import { downloadTopology, exportPythonTopology, generatePythonTopology, openTopology, parsePythonTopology } from "./modules/topology-io.js";
-import { links, resetNodeSequences, selectedNodes } from "./modules/state.js";
+import { downloadTopology, exportPythonTopology, generatePythonTopology, getTopologyData, openTopology, parsePythonTopology } from "./modules/topology-io.js";
+import { getTopologyRuntimeStatus, startTopologyRuntime, stopTopologyRuntime } from "./modules/topology-runtime.js";
+import { links, nodeSequences, resetNodeSequences, selectedNodes } from "./modules/state.js";
 import { getCanvasPoint, showToast, updateCounters } from "./modules/ui.js";
 import { loadComponents } from "./modules/components.js";
 
@@ -52,6 +85,95 @@ let selectionMoved = false;
 let selectionStartX = 0;
 let selectionStartY = 0;
 let pythonCodeDirty = false;
+let runtimeStatus = "stopped";
+let runtimePollTimer = null;
+let topologySaveTimer = null;
+let restoringTopology = false;
+let topologyDirty = false;
+let accountMode = "signin";
+let projects = [];
+let currentProjectId = null;
+let activeRuntimeProjectId = null;
+const TOPOLOGY_STORAGE_KEY = "mininet-web-topology-v1";
+
+function topologyStorageKey() {
+    return session.user ? `${TOPOLOGY_STORAGE_KEY}:${session.user.id}` : TOPOLOGY_STORAGE_KEY;
+}
+
+function persistTopology() {
+    if (restoringTopology) {
+        return;
+    }
+    topologyDirty = true;
+    clearTimeout(topologySaveTimer);
+    topologySaveTimer = setTimeout(() => {
+        try {
+            localStorage.setItem(topologyStorageKey(), JSON.stringify(getTopologyData(links)));
+        } catch (error) {
+            console.error("Could not persist topology:", error);
+            showToast("Não foi possível salvar o rascunho local da topologia.");
+        }
+    }, 180);
+}
+
+function restoreTopology(topologyData = undefined) {
+    const restoredFromLocalDraft = topologyData === undefined;
+    let savedTopology = topologyData;
+    if (savedTopology === undefined) {
+        try {
+            savedTopology = JSON.parse(localStorage.getItem(topologyStorageKey()));
+        } catch (error) {
+            console.error("Could not read saved topology:", error);
+            return;
+        }
+    }
+    if (!savedTopology || savedTopology.version !== 1 || !Array.isArray(savedTopology.nodes) || !Array.isArray(savedTopology.links)) {
+        return;
+    }
+
+    const nodesById = new Map();
+    restoringTopology = true;
+    try {
+        clearTopology();
+        savedTopology.nodes.forEach(savedNode => {
+            if (!savedNode || typeof savedNode.id !== "string" || typeof savedNode.type !== "string" ||
+                !Number.isFinite(Number(savedNode.x)) || !Number.isFinite(Number(savedNode.y))) {
+                return;
+            }
+            const node = createNode(savedNode.type, Number(savedNode.x) + 36, Number(savedNode.y) + 31);
+            if (!node) {
+                return;
+            }
+            node.dataset.id = savedNode.id;
+            const sequence = Number(savedNode.id.match(new RegExp(`^${savedNode.type}[-_](\\d+)$`))?.[1]);
+            if (Number.isFinite(sequence)) {
+                nodeSequences[savedNode.type] = Math.max(nodeSequences[savedNode.type] || 0, sequence);
+            }
+            const name = node.querySelector(".node-name");
+            if (name) {
+                const generatedId = savedNode.id.match(new RegExp(`^${savedNode.type}[-_](\\d+)$`));
+                name.textContent = generatedId
+                    ? `${savedNode.type.charAt(0)}${generatedId[1]}`
+                    : savedNode.id;
+            }
+            nodesById.set(savedNode.id, node);
+        });
+
+        savedTopology.links.forEach(savedLink => {
+            const source = nodesById.get(savedLink?.source);
+            const target = nodesById.get(savedLink?.target);
+            if (source && target) {
+                createLink(source, target);
+            }
+        });
+    } finally {
+        restoringTopology = false;
+    }
+    updateCounters(links);
+    updateLinks(links);
+    syncPythonEditor(true);
+    topologyDirty = restoredFromLocalDraft && (savedTopology.nodes.length > 0 || savedTopology.links.length > 0);
+}
 
 function syncPythonEditor(force = false) {
     if (pythonCodeDirty && !force) {
@@ -74,6 +196,299 @@ function closeMenus() {
     document.querySelectorAll(".menu-button[aria-expanded='true']").forEach(button => {
         button.setAttribute("aria-expanded", "false");
     });
+}
+
+function renderAccountState() {
+    const user = session.user;
+    accountButton.hidden = Boolean(user);
+    accountName.hidden = !user;
+    accountName.textContent = user?.username || "";
+    signoutButton.hidden = !user;
+    projectNewButton.disabled = false;
+    projectSelect.disabled = !user || projects.length === 0;
+    projectSaveButton.disabled = false;
+    projectHistoryButton.disabled = !user || !currentProjectId;
+    projectDeleteButton.disabled = !user || !currentProjectId;
+    logsButton.disabled = !user;
+}
+
+function renderProjectOptions() {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = projects.length ? "Selecione um projeto" : "Sem projetos";
+    projectSelect.replaceChildren(placeholder);
+    projects.forEach(project => {
+        const option = document.createElement("option");
+        option.value = project.id;
+        option.textContent = project.name;
+        projectSelect.append(option);
+    });
+    projectSelect.value = currentProjectId || "";
+    renderAccountState();
+}
+
+function setAccountMode(mode) {
+    accountMode = mode;
+    const registering = mode === "signup";
+    accountTitle.textContent = registering ? "Criar conta" : "Entrar";
+    accountSubmitButton.textContent = registering ? "Criar conta" : "Entrar";
+    accountModeButton.textContent = registering ? "Já tenho uma conta" : "Criar uma conta";
+    accountUsernameInput.autocomplete = "username";
+    accountPasswordInput.autocomplete = registering ? "new-password" : "current-password";
+    accountError.hidden = true;
+    accountError.textContent = "";
+}
+
+function openAccountDialog(mode = "signin") {
+    setAccountMode(mode);
+    if (!accountDialog.open) accountDialog.showModal();
+}
+
+function requireAccount() {
+    if (session.token) return true;
+    openAccountDialog("signin");
+    return false;
+}
+
+async function loadProject(projectId) {
+    const project = projects.find(item => item.id === projectId);
+    if (!project) return;
+    currentProjectId = project.id;
+    restoreTopology(project.topology);
+    renderProjectOptions();
+    activeRuntimeProjectId = null;
+    await refreshRuntimeStatus();
+}
+
+async function loadProjects(preferredId = currentProjectId) {
+    const result = await api.projects();
+    projects = result.projects;
+    const selected = projects.find(project => project.id === preferredId) || projects[0];
+    if (!selected) {
+        currentProjectId = null;
+        renderProjectOptions();
+        return;
+    }
+    if (topologyDirty && !window.confirm("Carregar o projeto substituirá o rascunho atual. Continuar?")) {
+        currentProjectId = null;
+        renderProjectOptions();
+        return;
+    }
+    await loadProject(selected.id);
+}
+
+async function saveCurrentProject() {
+    if (!requireAccount()) return false;
+    if (!currentProjectId) {
+        showToast("Crie ou selecione um projeto antes de salvar no banco.");
+        return false;
+    }
+    const result = await api.updateProject(currentProjectId, { topology: getTopologyData(links) });
+    const index = projects.findIndex(project => project.id === currentProjectId);
+    if (index >= 0) projects[index] = result.project;
+    topologyDirty = false;
+    showToast("Projeto e histórico de configuração salvos.");
+    return true;
+}
+
+accountButton.addEventListener("click", () => openAccountDialog("signin"));
+accountCloseButton.addEventListener("click", () => accountDialog.close());
+accountModeButton.addEventListener("click", () => setAccountMode(accountMode === "signin" ? "signup" : "signin"));
+accountForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    accountError.hidden = true;
+    accountSubmitButton.disabled = true;
+    const data = {
+        username: accountUsernameInput.value.trim(),
+        password: accountPasswordInput.value
+    };
+    try {
+        const result = accountMode === "signup" ? await api.register(data) : await api.signin(data);
+        session.save({ token: result.token, user: result.user });
+        accountDialog.close();
+        renderProjectOptions();
+        await loadProjects(null);
+        await refreshRuntimeStatus();
+        showToast(`Sessão iniciada como ${result.user.username}.`);
+    } catch (error) {
+        accountError.textContent = error.message;
+        accountError.hidden = false;
+    } finally {
+        accountSubmitButton.disabled = false;
+    }
+});
+
+projectNewButton.addEventListener("click", () => {
+    if (!requireAccount()) return;
+    projectError.hidden = true;
+    projectNameInput.value = "";
+    projectDescriptionInput.value = "";
+    projectDialog.showModal();
+});
+projectCloseButton.addEventListener("click", () => projectDialog.close());
+projectForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    projectError.hidden = true;
+    try {
+        const result = await api.createProject({
+            name: projectNameInput.value.trim(),
+            description: projectDescriptionInput.value.trim(),
+            topology: getTopologyData(links)
+        });
+        projectDialog.close();
+        projects.unshift(result.project);
+        currentProjectId = result.project.id;
+        topologyDirty = false;
+        await loadProject(currentProjectId);
+        showToast("Projeto criado.");
+    } catch (error) {
+        projectError.textContent = error.message;
+        projectError.hidden = false;
+    }
+});
+
+projectSaveButton.addEventListener("click", async () => {
+    try {
+        await saveCurrentProject();
+    } catch (error) {
+        showToast(error.message);
+    }
+});
+
+projectSelect.addEventListener("change", async () => {
+    const nextId = projectSelect.value;
+    if (!nextId || nextId === currentProjectId) return;
+    if (topologyDirty && !window.confirm("Descartar as alterações não salvas e abrir outro projeto?")) {
+        projectSelect.value = currentProjectId || "";
+        return;
+    }
+    try {
+        await loadProject(nextId);
+    } catch (error) {
+        projectSelect.value = currentProjectId || "";
+        showToast(error.message);
+    }
+});
+
+projectDeleteButton.addEventListener("click", async () => {
+    const project = projects.find(item => item.id === currentProjectId);
+    if (!project || !window.confirm(`Excluir o projeto “${project.name}” e seu histórico?`)) return;
+    try {
+        await api.deleteProject(project.id);
+        projects = projects.filter(item => item.id !== project.id);
+        currentProjectId = null;
+        renderProjectOptions();
+        clearTopology();
+        await loadProjects(null);
+        showToast("Projeto excluído.");
+    } catch (error) {
+        showToast(error.message);
+    }
+});
+
+projectHistoryButton.addEventListener("click", async () => {
+    if (!currentProjectId) return;
+    try {
+        const result = await api.projectHistory(currentProjectId);
+        historyList.replaceChildren();
+        result.revisions.forEach(revision => {
+            const row = document.createElement("div");
+            row.className = "record-item";
+            const description = document.createElement("div");
+            const title = document.createElement("strong");
+            const date = document.createElement("small");
+            const restore = document.createElement("button");
+            title.textContent = `Versão ${revision.version}`;
+            date.textContent = new Date(revision.createdAt).toLocaleString();
+            restore.type = "button";
+            restore.textContent = "Restaurar";
+            restore.addEventListener("click", () => {
+                restoreTopology(revision.snapshot);
+                topologyDirty = true;
+                historyDialog.close();
+                showToast(`Versão ${revision.version} carregada. Salve para registrar a restauração.`);
+            });
+            description.append(title, date);
+            row.append(description, restore);
+            historyList.append(row);
+        });
+        if (!result.revisions.length) historyList.textContent = "Nenhuma revisão encontrada.";
+        historyDialog.showModal();
+    } catch (error) {
+        showToast(error.message);
+    }
+});
+
+historyCloseButton.addEventListener("click", () => historyDialog.close());
+
+logsButton.addEventListener("click", async () => {
+    try {
+        const result = await api.logs();
+        logsList.replaceChildren();
+        result.logs.forEach(log => {
+            const row = document.createElement("div");
+            row.className = "record-item";
+            const description = document.createElement("div");
+            const title = document.createElement("strong");
+            const date = document.createElement("small");
+            title.textContent = log.action;
+            date.textContent = `${log.project?.name || "Conta"} · ${new Date(log.createdAt).toLocaleString()}`;
+            description.append(title, date);
+            row.append(description);
+            logsList.append(row);
+        });
+        if (!result.logs.length) logsList.textContent = "Nenhuma atividade registrada.";
+        logsDialog.showModal();
+    } catch (error) {
+        showToast(error.message);
+    }
+});
+
+logsCloseButton.addEventListener("click", () => logsDialog.close());
+
+signoutButton.addEventListener("click", async () => {
+    try {
+        const status = await api.runtimeStatus();
+        if (status.projectId && ["starting", "running", "stopping"].includes(status.status)) {
+            await api.stopProject(status.projectId);
+        }
+    } catch (error) {
+        console.error("Could not stop runtime before signout:", error);
+    }
+    session.clear();
+    projects = [];
+    currentProjectId = null;
+    activeRuntimeProjectId = null;
+    clearTopology();
+    renderProjectOptions();
+    showToast("Sessão encerrada.");
+});
+
+window.addEventListener("mininet:session-expired", () => {
+    projects = [];
+    currentProjectId = null;
+    activeRuntimeProjectId = null;
+    clearTopology();
+    renderProjectOptions();
+    setRuntimeButtons("stopped");
+    openAccountDialog("signin");
+    showToast("Sua sessão expirou. Entre novamente.");
+});
+
+async function initializeAccount() {
+    if (!session.token) {
+        renderProjectOptions();
+        setRuntimeButtons("stopped");
+        return;
+    }
+    try {
+        const result = await api.me();
+        session.save({ token: session.token, user: result.user });
+        renderProjectOptions();
+        await loadProjects(null);
+    } catch (error) {
+        console.error("Could not restore session:", error);
+    }
 }
 
 document.querySelectorAll(".menu-button").forEach(button => {
@@ -124,6 +539,7 @@ function clearTopology() {
     clearLinkMode();
     updateCounters(links);
     syncPythonEditor();
+    persistTopology();
 }
 
 newFileButton.addEventListener("click", () => {
@@ -186,6 +602,7 @@ function fitTopology() {
     });
     updateLinks(links);
     syncPythonEditor();
+    persistTopology();
     showToast("Topology fitted to view.");
 }
 
@@ -206,14 +623,113 @@ runPingallButton.addEventListener("click", () => {
 });
 
 startTopologyButton.addEventListener("click", () => {
-    showToast("Topology started.");
     closeMenus();
+    startTopology();
 });
 
 stopTopologyButton.addEventListener("click", () => {
-    showToast("Topology stopped.");
     closeMenus();
+    stopTopology();
 });
+
+function setRuntimeButtons(status) {
+    const active = ["starting", "running", "stopping", "cleanup-needed"].includes(status);
+    startTopologyButton.disabled = !session.token || active || status === "busy";
+    stopTopologyButton.disabled = !session.token || !active;
+}
+
+async function refreshRuntimeStatus() {
+    if (!session.token) {
+        runtimeStatus = "stopped";
+        activeRuntimeProjectId = null;
+        setRuntimeButtons(runtimeStatus);
+        return;
+    }
+    try {
+        const status = await getTopologyRuntimeStatus();
+        const previousStatus = runtimeStatus;
+        runtimeStatus = status.status;
+        activeRuntimeProjectId = status.projectId || null;
+        setRuntimeButtons(runtimeStatus);
+
+        if (runtimeStatus === "running" && previousStatus !== "running") {
+            showToast("Topologia Mininet iniciada.");
+        } else if (runtimeStatus === "stopped" && ["running", "stopping"].includes(previousStatus)) {
+            showToast("Topologia Mininet parada.");
+        } else if (["error", "cleanup-needed"].includes(runtimeStatus) && previousStatus !== runtimeStatus) {
+            showToast(status.message || status.output || "O processo Mininet terminou com erro.");
+        }
+
+        clearTimeout(runtimePollTimer);
+        if (["starting", "running", "stopping", "cleanup-needed"].includes(runtimeStatus)) {
+            runtimePollTimer = setTimeout(refreshRuntimeStatus, 1000);
+        }
+    } catch (error) {
+        setRuntimeButtons("stopped");
+        if (runtimeStatus !== "unavailable") {
+            console.error("Could not read topology runtime status:", error);
+        }
+        runtimeStatus = "unavailable";
+    }
+}
+
+async function startTopology() {
+    if (!requireAccount()) return;
+    if (!currentProjectId) {
+        showToast("Crie ou selecione um projeto antes de iniciar.");
+        projectNewButton.click();
+        return;
+    }
+    if (pythonCodeDirty) {
+        showToast("Aplique ou descarte as alterações Python antes de iniciar.");
+        return;
+    }
+    if (!document.querySelector(".network-node")) {
+        showToast("Adicione pelo menos um componente antes de iniciar.");
+        return;
+    }
+
+    try {
+        if (topologyDirty && !(await saveCurrentProject())) return;
+    } catch (error) {
+        showToast(error.message);
+        return;
+    }
+
+    runtimeStatus = "starting";
+    setRuntimeButtons("starting");
+    showToast("Confira o terminal do backend para autenticar o sudo, se solicitado.");
+    try {
+        const status = await startTopologyRuntime(currentProjectId);
+        activeRuntimeProjectId = status.projectId || currentProjectId;
+        setRuntimeButtons(status.status);
+        await refreshRuntimeStatus();
+    } catch (error) {
+        runtimeStatus = "stopped";
+        setRuntimeButtons(runtimeStatus);
+        showToast(error.message);
+    }
+}
+
+async function stopTopology() {
+    if (!requireAccount()) return;
+    const projectId = activeRuntimeProjectId || currentProjectId;
+    if (!projectId) {
+        showToast("Não há topologia deste usuário para parar.");
+        return;
+    }
+    showToast("Parando a topologia Mininet...");
+    setRuntimeButtons("stopping");
+    try {
+        const status = await stopTopologyRuntime(projectId);
+        runtimeStatus = status.status;
+        setRuntimeButtons(runtimeStatus);
+        await refreshRuntimeStatus();
+    } catch (error) {
+        showToast(error.message);
+        await refreshRuntimeStatus();
+    }
+}
 
 activateLinkButton.addEventListener("click", () => {
     linkButton.click();
@@ -249,10 +765,15 @@ function createNode(type, x, y) {
         updateCounters: () => updateCounters(links)
     });
     syncPythonEditor();
+    persistTopology();
     return node;
 }
 
 loadComponents(componentList, showToast);
+restoreTopology();
+renderProjectOptions();
+setRuntimeButtons("stopped");
+initializeAccount();
 
 canvas.addEventListener("dragover", event => {
     event.preventDefault();
@@ -338,6 +859,7 @@ function dragNode(event) {
 
     updateLinks(links);
     syncPythonEditor();
+    persistTopology();
 }
 
 function stopNodeDrag() {
@@ -524,6 +1046,7 @@ function createLink(source, target) {
         showToast
     });
     syncPythonEditor();
+    persistTopology();
     return link;
 }
 
@@ -553,6 +1076,7 @@ function applyPythonCode() {
         topology.links.forEach(link => createLink(nodesByName.get(link.source), nodesByName.get(link.target)));
         pythonCodeDirty = false;
         syncPythonEditor(true);
+        persistTopology();
         showToast("Diagrama atualizado a partir do código.");
     } catch (error) {
         pythonStatus.textContent = error.message;
@@ -587,6 +1111,7 @@ deleteButton.addEventListener("click", () => {
     updateCounters(links);
     updateLinks(links);
     syncPythonEditor();
+    persistTopology();
 
     showToast("Componente removido.");
 });
