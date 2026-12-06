@@ -4,6 +4,14 @@ import { topologySchema, type Topology } from "../schemas/topology.schema.js";
 const MAX_NODES = 200;
 const MAX_LINKS = 500;
 
+/** Linha que o topo.py imprime quando a rede está provisionada, seguida de {nome: pid}. */
+export const RUNTIME_READY_MARKER = "MININET_WEB_READY";
+
+/** Nome do nó no Mininet, derivado do id usado no editor. */
+export function mininetName(id: string): string {
+  return id.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
 export function validateTopology(value: unknown): Topology {
   const parsed = topologySchema.safeParse(value);
   if (!parsed.success) {
@@ -56,7 +64,11 @@ export function generateManagedPython(value: unknown): string {
   const switches = names.filter((node) => node.type === "switch").map((node) => node.name);
   const lines = [
     "#!/usr/bin/env python3",
+    "import json",
+    "import os",
     "import subprocess",
+    "import sys",
+    "import threading",
     "import signal",
     "import time",
     "from mininet.log import setLogLevel",
@@ -93,16 +105,31 @@ export function generateManagedPython(value: unknown): string {
     "def run():",
     "    net = Mininet(topo=GeneratedTopology(), controller=None)",
     "    def handle_stop(_signum, _frame):",
+    "        # Só o primeiro pedido interrompe; os seguintes não podem cortar o net.stop() no meio.",
+    "        signal.signal(signal.SIGTERM, signal.SIG_IGN)",
+    "        signal.signal(signal.SIGHUP, signal.SIG_IGN)",
+    "        signal.signal(signal.SIGINT, signal.SIG_IGN)",
     "        raise KeyboardInterrupt()",
     "",
     "    signal.signal(signal.SIGTERM, handle_stop)",
+    "    signal.signal(signal.SIGHUP, handle_stop)",
+    "    if '--managed' in sys.argv:",
+    "        # Executado pelo Mininet-WEB: fechar o stdin também encerra a rede.",
+    "        def watch_stdin():",
+    "            sys.stdin.read()",
+    "            os.kill(os.getpid(), signal.SIGTERM)",
+    "        threading.Thread(target=watch_stdin, daemon=True).start()",
     "    try:",
     "        net.start()",
+    "        nodes = {node.name: node.pid for node in net.hosts + net.switches}",
+    `        print('${RUNTIME_READY_MARKER} ' + json.dumps(nodes), flush=True)`,
     "        while True:",
     "            time.sleep(1)",
     "    except KeyboardInterrupt:",
     "        pass",
     "    finally:",
+    "        for stop_signal in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):",
+    "            signal.signal(stop_signal, signal.SIG_IGN)",
     "        try:",
     "            net.stop()",
     "        finally:",

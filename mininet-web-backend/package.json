@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file=.env src/index.ts",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "tsx watch --env-file=.env src/index.ts",
+    "agent": "sudo python3 scripts/mininet_agent.py",
     "build": "tsc",
     "start": "node --env-file=.env dist/index.js",
     "typecheck": "tsc --noEmit",
@@ -24,6 +26,7 @@
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.1",
     "swagger-ui-express": "^5.0.1",
+    "ws": "^8.23.1",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -34,6 +37,7 @@
     "@types/node": "^24.0.10",
     "@types/supertest": "^6.0.3",
     "@types/swagger-ui-express": "^4.1.8",
+    "@types/ws": "^8.18.2",
     "prisma": "^7.10.1",
     "supertest": "^7.1.4",
     "tsx": "^4.20.3",

@@ -68,3 +68,6 @@ export const historyCloseButton = document.getElementById("history-close-button"
 export const logsDialog = document.getElementById("logs-dialog");
 export const logsList = document.getElementById("logs-list");
 export const logsCloseButton = document.getElementById("logs-close-button");
+
+export const runtimeBadge = document.getElementById("runtime-badge");
+export const runtimeBadgeText = document.getElementById("runtime-badge-text");

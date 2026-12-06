@@ -20,6 +20,7 @@ describe("topology service", () => {
     assert.match(source, /self\.addLink\('host_1', 'switch_1'\)/);
     assert.match(source, /signal\.signal\(signal\.SIGTERM, handle_stop\)/);
     assert.doesNotMatch(source, /from mininet\.cli import CLI/);
+    assert.match(source, /print\('MININET_WEB_READY ' \+ json\.dumps\(nodes\), flush=True\)/);
   });
 
   it("rejeita identificadores e enlaces inválidos antes de gerar código", () => {

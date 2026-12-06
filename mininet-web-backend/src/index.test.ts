@@ -121,3 +121,38 @@ describe("projetos, revisões e auditoria", () => {
     assert.equal(response.status, 400);
   });
 });
+describe("terminais da rede em execução", () => {
+  it("explica como iniciar o agente root quando ele não está rodando", async () => {
+    const user = await register();
+    const created = await http.post("/api/projects")
+      .set(withToken(user.token))
+      .send({ name: "Sem agente", topology: sampleTopology });
+    const response = await http.post(`/api/projects/${created.body.project.id}/start`)
+      .set(withToken(user.token))
+      .send({});
+    assert.equal(response.status, 503);
+    assert.match(response.body.error, /npm run agent/);
+
+    const status = await http.get("/api/runtime/status").set(withToken(user.token));
+    assert.equal(status.body.status, "stopped");
+  });
+
+  it("exige autenticação e corpo válido para pedir um terminal", async () => {
+    assert.equal((await http.post("/api/runtime/terminals").send({ nodeId: "host-1" })).status, 401);
+    const user = await register();
+    const invalid = await http.post("/api/runtime/terminals").set(withToken(user.token)).send({});
+    assert.equal(invalid.status, 400);
+  });
+
+  it("recusa terminal quando não há topologia do usuário em execução", async () => {
+    const user = await register();
+    const status = await http.get("/api/runtime/status").set(withToken(user.token));
+    assert.equal(status.body.status, "stopped");
+    assert.deepEqual(status.body.nodes, []);
+
+    const response = await http.post("/api/runtime/terminals")
+      .set(withToken(user.token))
+      .send({ nodeId: "host-1" });
+    assert.equal(response.status, 409);
+  });
+});

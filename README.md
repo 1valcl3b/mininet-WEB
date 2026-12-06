@@ -20,7 +20,7 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
 
 ## Execução local
 
-1. Instale o Mininet e o Python 3 no Linux. O backend é local, fica vinculado a `127.0.0.1` e pede autorização `sudo` no terminal quando uma topologia for iniciada.
+1. Instale o Mininet e o Python 3 no Linux. O backend é local, fica vinculado a `127.0.0.1` e roda **sem** root: o que exige root (executar o Mininet e abrir os terminais dos nós) fica com um agente que o `npm run dev` inicia automaticamente (passo 3).
 
 2. Configure e inicie a API:
 
@@ -36,9 +36,15 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
 
   Crie sua conta pelo botão **Entrar** na interface. Projetos, usuários, revisões de configuração e logs de auditoria são persistidos no banco. Cada usuário só pode acessar os próprios projetos. O arquivo `mininet-web-backend/topo.py` é gerado a cada inicialização a partir da configuração validada.
 
-  Ao iniciar uma topologia, o backend pede a senha `sudo` nesse terminal, não no navegador. **Stop Topology** envia um sinal de interrupção e chama `net.stop()`. Não exponha esta API à rede: ela controla recursos Mininet da máquina local.
+  Não exponha esta API à rede: ela controla recursos Mininet da máquina local.
 
 <!-- 3. Sirva o conteúdo de `mininet-web-frontend` por HTTP (por exemplo, com a extensão Live Server do VS Code) e abra a página. O Live Server padrão (`localhost:5500`) já está permitido no `.env.example`. --> 
+
+3. O `npm run dev` também sobe o **agente root**, que executa o Mininet e abre os terminais dos nós (o backend em si roda sem root). Antes de iniciar o backend, o `sudo` pode pedir sua senha nesse mesmo terminal; o agente então roda em segundo plano, seu log aparece com o prefixo `[agente]` e ele termina sozinho, derrubando a rede, quando você encerra o `npm run dev` com `Ctrl+C`.
+
+  O agente escuta em `/run/mininet-web/agent.sock` (diretório `0700`, socket `0600`, ambos do seu usuário) e só aceita conexões do usuário que o iniciou. Enquanto ele roda, processos desse usuário conseguem executar topologias e abrir shells root.
+
+  Para rodar só a API, sem o agente, use `npm run dev:api`; para rodar o agente à parte, em primeiro plano, `npm run agent`.
 
 4. Para verificar o backend:
 
@@ -49,4 +55,12 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
   ```
 
   A documentação interativa fica em <http://127.0.0.1:3000/api/docs>.
+
+## Executar a rede e acessar os terminais
+
+1. Monte a topologia no editor ou abra um arquivo em **File > Open...** (`.json` ou um `topo.py` gerado pelo Mininet-WEB) e salve em um projeto.
+2. Com o backend iniciado por `npm run dev`, **Run > Start Topology** gera o `mininet-web-backend/topo.py` e o agente o executa como root.
+3. Quando o Mininet termina de provisionar a rede, o cabeçalho mostra **Running** e cada nó ganha um ponto verde.
+4. Clique em um nó para abrir o terminal dele: um shell `root` no namespace do nó (equivale a `mnexec -a <pid> bash`). Vários terminais ficam em abas na janela flutuante.
+5. Enquanto a rede roda, o diagrama fica somente leitura. **Run > Stop Topology** derruba a rede (`net.stop()`) e fecha os terminais. Se o backend cair ou o agente for encerrado, a rede também é derrubada.
 

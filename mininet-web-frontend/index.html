@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mininet-WEB</title>
+    <link rel="stylesheet" href="vendor/xterm/xterm.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -90,6 +91,10 @@
                 </div>
 
                 <div class="topology-info">
+                    <span id="runtime-badge" class="runtime-badge" role="status" aria-live="polite" hidden>
+                        <span class="runtime-badge-dot"></span>
+                        <span id="runtime-badge-text">Running</span>
+                    </span>
                     <span id="node-count">0 nós</span>
                     <span id="link-count">0 enlaces</span>
                 </div>
@@ -159,6 +164,15 @@
             Click on two components, Press Esc to cancel.
             <button id="cancel-link">Cancel</button>
         </div>
+
+        <section id="terminal-dock" class="terminal-dock" aria-label="Terminais dos nós" hidden>
+            <div id="terminal-header" class="terminal-header">
+                <div id="terminal-tabs" class="terminal-tabs" role="tablist"></div>
+                <button id="terminal-minimize-button" class="terminal-window-button" type="button" aria-label="Minimizar terminais">–</button>
+                <button id="terminal-close-button" class="terminal-window-button" type="button" aria-label="Fechar todos os terminais">×</button>
+            </div>
+            <div id="terminal-body" class="terminal-body"></div>
+        </section>
 
         <div id="toast" class="toast"></div>
     </div>
@@ -230,7 +244,9 @@
             </div>
         </dialog>
 
-    <input id="file-input" type="file" accept="application/json,.json" hidden>
+    <input id="file-input" type="file" accept="application/json,.json,.py,text/x-python" hidden>
+    <script src="vendor/xterm/xterm.js"></script>
+    <script src="vendor/xterm/addon-fit.js"></script>
     <script type="module" src="script.js"></script>
 </body>
 </html>

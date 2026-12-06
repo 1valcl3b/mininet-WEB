@@ -50,6 +50,7 @@ export const api = {
     projectHistory: (id) => request(`/projects/${encodeURIComponent(id)}/history`),
     logs: (limit = 50) => request(`/logs?limit=${limit}`),
     runtimeStatus: () => request("/runtime/status"),
+    terminalTicket: (nodeId) => request("/runtime/terminals", { method: "POST", body: { nodeId } }),
     startProject: (id) => request(`/projects/${encodeURIComponent(id)}/start`, { method: "POST", body: {} }),
     stopProject: (id) => request(`/projects/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} })
 };

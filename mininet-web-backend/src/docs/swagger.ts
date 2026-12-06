@@ -27,6 +27,14 @@ const swaggerSpec = {
     "/projects/{id}/history": { get: { summary: "Histórico de configurações", security: [{ bearerAuth: [] }] } },
     "/projects/{id}/start": { post: { summary: "Iniciar topologia local", security: [{ bearerAuth: [] }] } },
     "/projects/{id}/stop": { post: { summary: "Parar topologia local", security: [{ bearerAuth: [] }] } },
+    "/runtime/status": { get: { summary: "Estado da rede em execução e nós provisionados", security: [{ bearerAuth: [] }] } },
+    "/runtime/terminals": {
+      post: {
+        summary: "Ticket de uso único (30 s) para abrir o terminal de um nó",
+        description: "Corpo: { nodeId }. Depois conecte em ws://127.0.0.1:3000/api/runtime/terminal?ticket=...",
+        security: [{ bearerAuth: [] }],
+      },
+    },
     "/logs": { get: { summary: "Listar log de auditoria", security: [{ bearerAuth: [] }] } },
   },
 };

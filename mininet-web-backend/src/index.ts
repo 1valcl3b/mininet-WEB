@@ -9,16 +9,23 @@ import swaggerSpec from "./docs/swagger.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandlers.js";
 import { corsMiddleware } from "./middlewares/cors.js";
 import { isAuthenticated } from "./middlewares/isAuthenticated.js";
+import { validate } from "./middlewares/validate.js";
+import { attachTerminalServer } from "./realtime/terminalSocket.js";
 import authRoutes from "./routes/auth.routes.js";
 import logsRoutes from "./routes/logs.routes.js";
 import projectsRoutes from "./routes/projects.routes.js";
 import usersRoutes from "./routes/users.routes.js";
+import { terminalRequestSchema } from "./schemas/runtime.schema.js";
+import { createTerminalTicket } from "./services/terminalSessions.js";
 import { getRuntimeStatus, stopRuntimeOnShutdown } from "./services/topologyRuntime.js";
 
 const app = express();
 
 app.disable("x-powered-by");
-if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "test") {
+  // O frontend consulta o status a cada segundo; logar isso esconde o que importa.
+  app.use(morgan("dev", { skip: (req) => req.method === "GET" && req.originalUrl === "/api/runtime/status" }));
+}
 app.use(corsMiddleware);
 app.use(express.json({ limit: "1mb" }));
 
@@ -35,6 +42,9 @@ app.use("/api", authRoutes);
 app.use("/api/projects", projectsRoutes);
 app.use("/api/logs", logsRoutes);
 app.get("/api/runtime/status", isAuthenticated, (req, res) => res.json(getRuntimeStatus(req.userId!)));
+app.post("/api/runtime/terminals", isAuthenticated, validate(terminalRequestSchema), (req, res) => {
+  res.status(201).json(createTerminalTicket(req.userId!, (req.body as { nodeId: string }).nodeId));
+});
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -46,6 +56,7 @@ if (isMainModule) {
   const server = app.listen(port, "127.0.0.1", () => {
     console.log(`Mininet-WEB API listening at http://127.0.0.1:${port}`);
   });
+  attachTerminalServer(server);
 
   const shutdown = () => {
     server.close();

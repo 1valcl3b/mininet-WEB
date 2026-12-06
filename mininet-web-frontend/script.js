@@ -51,6 +51,8 @@ import {
     projectSelect,
     resetViewButton,
     runPingallButton,
+    runtimeBadge,
+    runtimeBadgeText,
     saveAsButton,
     saveFileButton,
     selectionBox,
@@ -68,6 +70,7 @@ import { createNode as buildNode } from "./modules/nodes.js";
 import { createLink as buildLink, updateLinks } from "./modules/links.js";
 import { downloadTopology, exportPythonTopology, generatePythonTopology, getTopologyData, openTopology, parsePythonTopology } from "./modules/topology-io.js";
 import { getTopologyRuntimeStatus, startTopologyRuntime, stopTopologyRuntime } from "./modules/topology-runtime.js";
+import { closeAllTerminals, openTerminal } from "./modules/terminals.js";
 import { links, nodeSequences, resetNodeSequences, selectedNodes } from "./modules/state.js";
 import { getCanvasPoint, showToast, updateCounters } from "./modules/ui.js";
 import { loadComponents } from "./modules/components.js";
@@ -94,7 +97,40 @@ let accountMode = "signin";
 let projects = [];
 let currentProjectId = null;
 let activeRuntimeProjectId = null;
+let runningNodeIds = new Set();
 const TOPOLOGY_STORAGE_KEY = "mininet-web-topology-v1";
+
+function lastProjectStorageKey() {
+    return session.user ? `mininet-web-last-project:${session.user.id}` : null;
+}
+
+/*
+ * Compara duas topologias pelo conteúdo (ordem e frações de pixel não contam).
+ */
+function topologyFingerprint(topology) {
+    if (!topology || !Array.isArray(topology.nodes) || !Array.isArray(topology.links)) return "";
+    const nodes = topology.nodes
+        .map(node => `${node.id}|${node.type}|${Math.round(Number(node.x))}|${Math.round(Number(node.y))}`)
+        .sort();
+    const links = topology.links
+        .map(link => [link.source, link.target].sort().join("|"))
+        .sort();
+    return JSON.stringify({ nodes, links });
+}
+
+function sameTopology(a, b) {
+    return topologyFingerprint(a) === topologyFingerprint(b);
+}
+
+/*
+ * Há algo a perder? Só se o diagrama tem conteúdo e difere do que está salvo no projeto atual.
+ */
+function hasUnsavedChanges(reference = projects.find(project => project.id === currentProjectId)?.topology) {
+    if (!topologyDirty) return false;
+    const current = getTopologyData(links);
+    if (!reference) return current.nodes.length > 0;
+    return !sameTopology(current, reference);
+}
 
 function topologyStorageKey() {
     return session.user ? `${TOPOLOGY_STORAGE_KEY}:${session.user.id}` : TOPOLOGY_STORAGE_KEY;
@@ -255,6 +291,14 @@ async function loadProject(projectId) {
     if (!project) return;
     currentProjectId = project.id;
     restoreTopology(project.topology);
+    topologyDirty = false;
+    try {
+        // O rascunho local passa a ser o próprio projeto: recarregar a página não pede confirmação.
+        localStorage.setItem(topologyStorageKey(), JSON.stringify(project.topology));
+        localStorage.setItem(lastProjectStorageKey(), project.id);
+    } catch (error) {
+        console.error("Could not store project draft:", error);
+    }
     renderProjectOptions();
     activeRuntimeProjectId = null;
     await refreshRuntimeStatus();
@@ -263,13 +307,17 @@ async function loadProject(projectId) {
 async function loadProjects(preferredId = currentProjectId) {
     const result = await api.projects();
     projects = result.projects;
-    const selected = projects.find(project => project.id === preferredId) || projects[0];
+    const lastProjectId = localStorage.getItem(lastProjectStorageKey());
+    const selected = projects.find(project => project.id === preferredId) ||
+        projects.find(project => project.id === lastProjectId) ||
+        projects[0];
     if (!selected) {
         currentProjectId = null;
         renderProjectOptions();
         return;
     }
-    if (topologyDirty && !window.confirm("Carregar o projeto substituirá o rascunho atual. Continuar?")) {
+    if (hasUnsavedChanges(selected.topology) &&
+        !window.confirm(`O rascunho atual tem alterações não salvas. Abrir o projeto “${selected.name}” e descartá-las?`)) {
         currentProjectId = null;
         renderProjectOptions();
         return;
@@ -287,6 +335,11 @@ async function saveCurrentProject() {
     const index = projects.findIndex(project => project.id === currentProjectId);
     if (index >= 0) projects[index] = result.project;
     topologyDirty = false;
+    try {
+        localStorage.setItem(topologyStorageKey(), JSON.stringify(result.project.topology));
+    } catch (error) {
+        console.error("Could not store project draft:", error);
+    }
     showToast("Projeto e histórico de configuração salvos.");
     return true;
 }
@@ -358,7 +411,7 @@ projectSaveButton.addEventListener("click", async () => {
 projectSelect.addEventListener("change", async () => {
     const nextId = projectSelect.value;
     if (!nextId || nextId === currentProjectId) return;
-    if (topologyDirty && !window.confirm("Descartar as alterações não salvas e abrir outro projeto?")) {
+    if (hasUnsavedChanges() && !window.confirm("Descartar as alterações não salvas e abrir outro projeto?")) {
         projectSelect.value = currentProjectId || "";
         return;
     }
@@ -403,6 +456,7 @@ projectHistoryButton.addEventListener("click", async () => {
             restore.type = "button";
             restore.textContent = "Restaurar";
             restore.addEventListener("click", () => {
+                if (!ensureEditable()) return;
                 restoreTopology(revision.snapshot);
                 topologyDirty = true;
                 historyDialog.close();
@@ -456,21 +510,27 @@ signoutButton.addEventListener("click", async () => {
         console.error("Could not stop runtime before signout:", error);
     }
     session.clear();
+    closeAllTerminals();
     projects = [];
     currentProjectId = null;
     activeRuntimeProjectId = null;
+    runtimeStatus = "stopped";
     clearTopology();
     renderProjectOptions();
+    renderRuntimeState();
     showToast("Sessão encerrada.");
 });
 
 window.addEventListener("mininet:session-expired", () => {
+    closeAllTerminals();
     projects = [];
     currentProjectId = null;
     activeRuntimeProjectId = null;
+    runtimeStatus = "stopped";
     clearTopology();
     renderProjectOptions();
     setRuntimeButtons("stopped");
+    renderRuntimeState();
     openAccountDialog("signin");
     showToast("Sua sessão expirou. Entre novamente.");
 });
@@ -543,22 +603,33 @@ function clearTopology() {
 }
 
 newFileButton.addEventListener("click", () => {
-    clearTopology();
     closeMenus();
+    if (!ensureEditable()) return;
+    clearTopology();
     showToast("New topology created.");
 });
 
 openFileButton.addEventListener("click", () => {
-    fileInput.click();
     closeMenus();
+    if (!ensureEditable()) return;
+    fileInput.click();
 });
 
-fileInput.addEventListener("change", event => {
+fileInput.addEventListener("change", async event => {
     const [file] = event.target.files;
-    if (file) {
-        openTopology(file, { clearTopology, createNode, createLink, showToast });
-    }
     event.target.value = "";
+    if (!file) return;
+
+    if (!/\.py$/i.test(file.name)) {
+        openTopology(file, { clearTopology, createNode, createLink, showToast });
+        return;
+    }
+    try {
+        buildFromPythonTopology(parsePythonTopology(await file.text()));
+        showToast(`${file.name} carregado.`);
+    } catch (error) {
+        showToast(`Não foi possível abrir ${file.name}: ${error.message}`);
+    }
 });
 
 saveFileButton.addEventListener("click", () => {
@@ -632,6 +703,65 @@ stopTopologyButton.addEventListener("click", () => {
     stopTopology();
 });
 
+const RUNTIME_LABELS = {
+    starting: "Starting...",
+    running: "Running",
+    stopping: "Stopping...",
+    "cleanup-needed": "Stopping...",
+    error: "Error"
+};
+const ACTIVE_RUNTIME_STATES = ["starting", "running", "stopping", "cleanup-needed"];
+
+function isRuntimeOnCurrentProject() {
+    return Boolean(currentProjectId) &&
+        activeRuntimeProjectId === currentProjectId &&
+        ACTIVE_RUNTIME_STATES.includes(runtimeStatus);
+}
+
+/*
+ * Selo "Running" no cabeçalho e ponto verde nos nós provisionados.
+ */
+function renderRuntimeState(runtimeNodes = []) {
+    const label = RUNTIME_LABELS[runtimeStatus];
+    const otherProject = Boolean(activeRuntimeProjectId) && activeRuntimeProjectId !== currentProjectId;
+
+    runtimeBadge.hidden = !label;
+    runtimeBadge.dataset.status = runtimeStatus;
+    runtimeBadgeText.textContent = label && otherProject ? `${label} (outro projeto)` : (label || "");
+
+    runningNodeIds = new Set(runtimeStatus === "running" && !otherProject
+        ? runtimeNodes.map(node => node.id)
+        : []);
+    document.querySelectorAll(".network-node").forEach(node => {
+        const running = runningNodeIds.has(node.dataset.id);
+        node.classList.toggle("running", running);
+        if (running) {
+            node.title = "Running: clique para abrir o terminal";
+        } else {
+            node.removeAttribute("title");
+        }
+    });
+    canvas.classList.toggle("runtime-locked", isRuntimeOnCurrentProject());
+}
+
+/*
+ * Com a rede no ar, o diagrama fica somente leitura: mudanças não chegariam ao Mininet.
+ */
+function ensureEditable() {
+    if (!isRuntimeOnCurrentProject()) return true;
+    showToast("Pare a topologia (Run > Stop Topology) para editar o diagrama.");
+    return false;
+}
+
+async function openNodeTerminal(node) {
+    const label = node.querySelector(".node-name")?.textContent || node.dataset.id;
+    try {
+        await openTerminal(node.dataset.id, label);
+    } catch (error) {
+        showToast(error.message);
+    }
+}
+
 function setRuntimeButtons(status) {
     const active = ["starting", "running", "stopping", "cleanup-needed"].includes(status);
     startTopologyButton.disabled = !session.token || active || status === "busy";
@@ -643,6 +773,7 @@ async function refreshRuntimeStatus() {
         runtimeStatus = "stopped";
         activeRuntimeProjectId = null;
         setRuntimeButtons(runtimeStatus);
+        renderRuntimeState();
         return;
     }
     try {
@@ -651,9 +782,10 @@ async function refreshRuntimeStatus() {
         runtimeStatus = status.status;
         activeRuntimeProjectId = status.projectId || null;
         setRuntimeButtons(runtimeStatus);
+        renderRuntimeState(status.nodes || []);
 
         if (runtimeStatus === "running" && previousStatus !== "running") {
-            showToast("Topologia Mininet iniciada.");
+            showToast("Rede provisionada. Clique em um nó para abrir o terminal.");
         } else if (runtimeStatus === "stopped" && ["running", "stopping"].includes(previousStatus)) {
             showToast("Topologia Mininet parada.");
         } else if (["error", "cleanup-needed"].includes(runtimeStatus) && previousStatus !== runtimeStatus) {
@@ -661,8 +793,9 @@ async function refreshRuntimeStatus() {
         }
 
         clearTimeout(runtimePollTimer);
-        if (["starting", "running", "stopping", "cleanup-needed"].includes(runtimeStatus)) {
-            runtimePollTimer = setTimeout(refreshRuntimeStatus, 1000);
+        if (ACTIVE_RUNTIME_STATES.includes(runtimeStatus)) {
+            // Transições (subindo/parando) precisam de resposta rápida; com a rede estável, 3 s bastam.
+            runtimePollTimer = setTimeout(refreshRuntimeStatus, runtimeStatus === "running" ? 3000 : 1000);
         }
     } catch (error) {
         setRuntimeButtons("stopped");
@@ -670,6 +803,7 @@ async function refreshRuntimeStatus() {
             console.error("Could not read topology runtime status:", error);
         }
         runtimeStatus = "unavailable";
+        renderRuntimeState();
     }
 }
 
@@ -697,8 +831,10 @@ async function startTopology() {
     }
 
     runtimeStatus = "starting";
+    activeRuntimeProjectId = currentProjectId;
     setRuntimeButtons("starting");
-    showToast("Confira o terminal do backend para autenticar o sudo, se solicitado.");
+    renderRuntimeState();
+    showToast("Iniciando a rede no agente root...");
     try {
         const status = await startTopologyRuntime(currentProjectId);
         activeRuntimeProjectId = status.projectId || currentProjectId;
@@ -707,6 +843,7 @@ async function startTopology() {
     } catch (error) {
         runtimeStatus = "stopped";
         setRuntimeButtons(runtimeStatus);
+        renderRuntimeState();
         showToast(error.message);
     }
 }
@@ -791,7 +928,7 @@ canvas.addEventListener("drop", event => {
 
     const type = event.dataTransfer.getData("component-type");
 
-    if (!type) {
+    if (!type || !ensureEditable()) {
         return;
     }
 
@@ -985,6 +1122,9 @@ function handleNodeClick(event) {
             return;
         }
         selectNode(node);
+        if (runningNodeIds.has(node.dataset.id)) {
+            openNodeTerminal(node);
+        }
         return;
     }
 
@@ -1009,6 +1149,9 @@ function handleNodeClick(event) {
 canvas.addEventListener("mousedown", startSelection);
 
 function activateLinkMode() {
+    if (!linkMode && !ensureEditable()) {
+        return;
+    }
     linkMode = !linkMode;
 
     linkButton.classList.toggle("active", linkMode);
@@ -1050,33 +1193,41 @@ function createLink(source, target) {
     return link;
 }
 
+/*
+ * Monta o diagrama a partir de um topo.py já interpretado. Nós sem posição conhecida vão para uma grade.
+ */
+function buildFromPythonTopology(topology, positions = new Map()) {
+    const nodesByName = new Map();
+
+    clearTopology();
+    topology.nodes.forEach((savedNode, index) => {
+        const position = positions.get(savedNode.name) || {
+            x: 70 + (index % 4) * 150,
+            y: 70 + Math.floor(index / 4) * 130
+        };
+        const node = createNode(savedNode.type, position.x + 36, position.y + 31);
+        if (node) {
+            node.dataset.id = savedNode.id;
+            node.querySelector(".node-name").textContent = savedNode.name;
+            nodesByName.set(savedNode.name, node);
+        }
+    });
+
+    topology.links.forEach(link => createLink(nodesByName.get(link.source), nodesByName.get(link.target)));
+    pythonCodeDirty = false;
+    syncPythonEditor(true);
+    persistTopology();
+}
+
 function applyPythonCode() {
+    if (!ensureEditable()) return;
     try {
         const topology = parsePythonTopology(pythonCode.value);
         const positions = new Map([...document.querySelectorAll(".network-node")].map(node => [
             node.dataset.id.replace(/[^a-zA-Z0-9_]/g, "_"),
             { x: parseFloat(node.style.left), y: parseFloat(node.style.top) }
         ]));
-        const nodesByName = new Map();
-
-        clearTopology();
-        topology.nodes.forEach((savedNode, index) => {
-            const position = positions.get(savedNode.name) || {
-                x: 70 + (index % 4) * 150,
-                y: 70 + Math.floor(index / 4) * 130
-            };
-            const node = createNode(savedNode.type, position.x + 36, position.y + 31);
-            if (node) {
-                node.dataset.id = savedNode.id;
-                node.querySelector(".node-name").textContent = savedNode.name;
-                nodesByName.set(savedNode.name, node);
-            }
-        });
-
-        topology.links.forEach(link => createLink(nodesByName.get(link.source), nodesByName.get(link.target)));
-        pythonCodeDirty = false;
-        syncPythonEditor(true);
-        persistTopology();
+        buildFromPythonTopology(topology, positions);
         showToast("Diagrama atualizado a partir do código.");
     } catch (error) {
         pythonStatus.textContent = error.message;
@@ -1090,6 +1241,9 @@ function applyPythonCode() {
 deleteButton.addEventListener("click", () => {
     if (!selectedNodes.size) {
         showToast("No component selected.");
+        return;
+    }
+    if (!ensureEditable()) {
         return;
     }
 
@@ -1146,13 +1300,17 @@ window.addEventListener("resize", () => updateLinks(links));
 
 
 document.addEventListener("keydown", event => {
-    if (event.key === "Delete") {
-        deleteButton.click();
+    if (event.target.closest?.("#terminal-dock")) {
+        return;
     }
 
     const activeElement = document.activeElement;
     const isEditing = activeElement &&
         ["INPUT", "TEXTAREA", "SELECT"].includes(activeElement.tagName);
+
+    if (event.key === "Delete" && !isEditing) {
+        deleteButton.click();
+    }
 
     if (event.key.toLowerCase() === "e" && !isEditing) {
         activateLinkMode();

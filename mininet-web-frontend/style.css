@@ -936,3 +936,213 @@ h1 {
         border-left: 0;
     }
 }
+
+/* =========================
+   RUNTIME (rede em execução)
+   ========================= */
+
+.runtime-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border: 1px solid #b7e1c1;
+    border-radius: 999px;
+    background: #ecf8ef;
+    color: #1f7a35;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.runtime-badge[hidden] {
+    display: none;
+}
+
+.runtime-badge-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2ea043;
+    box-shadow: 0 0 0 0 rgba(46, 160, 67, 0.5);
+}
+
+.runtime-badge[data-status="running"] .runtime-badge-dot {
+    animation: runtime-pulse 1.8s ease-out infinite;
+}
+
+.runtime-badge[data-status="starting"],
+.runtime-badge[data-status="stopping"],
+.runtime-badge[data-status="cleanup-needed"] {
+    border-color: #f0d9a8;
+    background: #fff8e8;
+    color: #8a5a00;
+}
+
+.runtime-badge[data-status="starting"] .runtime-badge-dot,
+.runtime-badge[data-status="stopping"] .runtime-badge-dot,
+.runtime-badge[data-status="cleanup-needed"] .runtime-badge-dot {
+    background: #d29922;
+}
+
+.runtime-badge[data-status="error"] {
+    border-color: #efc2c2;
+    background: #fdf0f0;
+    color: var(--danger);
+}
+
+.runtime-badge[data-status="error"] .runtime-badge-dot {
+    background: var(--danger);
+}
+
+@keyframes runtime-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(46, 160, 67, 0.55); }
+    70% { box-shadow: 0 0 0 6px rgba(46, 160, 67, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(46, 160, 67, 0); }
+}
+
+/* Ponto verde ao lado de cada nó provisionado */
+.network-node.running::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 11px;
+    height: 11px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #2ea043;
+    box-shadow: 0 0 0 1px rgba(31, 122, 53, 0.35);
+}
+
+.network-node.running {
+    cursor: pointer;
+}
+
+.network-node.running:hover {
+    border-color: #2ea043;
+}
+
+/* =========================
+   TERMINAIS
+   ========================= */
+
+.terminal-dock {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 25;
+    width: min(720px, calc(100vw - 36px));
+    height: 360px;
+    min-width: 320px;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    resize: both;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    background: #161b22;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.terminal-dock[hidden] {
+    display: none;
+}
+
+.terminal-dock.minimized {
+    height: auto !important;
+    min-height: 0;
+    resize: none;
+}
+
+.terminal-dock.minimized .terminal-body {
+    display: none;
+}
+
+.terminal-header {
+    display: flex;
+    align-items: stretch;
+    min-height: 34px;
+    background: #0d1117;
+    border-bottom: 1px solid #30363d;
+    cursor: move;
+    user-select: none;
+}
+
+.terminal-tabs {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.terminal-tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 6px 0 12px;
+    border-right: 1px solid #30363d;
+    color: #8b949e;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.terminal-tab.active {
+    background: #161b22;
+    color: #e6edf3;
+}
+
+.terminal-tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2ea043;
+}
+
+.terminal-tab.ended .terminal-tab-dot {
+    background: #6e7681;
+}
+
+.terminal-tab-close,
+.terminal-window-button {
+    border: 0;
+    background: transparent;
+    color: #8b949e;
+    cursor: pointer;
+}
+
+.terminal-tab-close {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+    font-size: 15px;
+    line-height: 1;
+}
+
+.terminal-window-button {
+    width: 34px;
+    font-size: 16px;
+}
+
+.terminal-tab-close:hover,
+.terminal-window-button:hover {
+    background: #21262d;
+    color: #e6edf3;
+}
+
+.terminal-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.terminal-pane {
+    position: absolute;
+    inset: 0;
+    padding: 6px 4px 4px 8px;
+}
+
+.terminal-pane[hidden] {
+    display: none;
+}
