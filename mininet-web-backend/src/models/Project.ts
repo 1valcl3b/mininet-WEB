@@ -1,84 +1,125 @@
-import prisma from "../database/database.js";
-import type { Topology } from "../schemas/topology.schema.js";
+import prisma from "@/database/database.ts";
+import type { Topology } from "@/schemas/topology.schema.ts";
+import type { Project, ProjectInput, ProjectRevision } from "@/types/Project.d.ts";
 
-function encodeTopology(topology: Topology): string {
-  return JSON.stringify(topology);
+const EMPTY_TOPOLOGY: Topology = { version: 1, nodes: [], links: [] };
+
+/** No banco a topologia é texto JSON; para fora do model ela sai sempre como objeto. */
+function decode<T extends { topology: string }>(project: T): Omit<T, "topology"> & { topology: Topology } {
+  return { ...project, topology: JSON.parse(project.topology) as Topology };
 }
 
-export function decodeTopology(topology: string): Topology {
-  return JSON.parse(topology) as Topology;
-}
+/**
+ * Cria o projeto e a revisão 1 na mesma transação: não existe projeto sem histórico.
+ */
+async function create({
+  userId,
+  name,
+  description = "",
+  topology = EMPTY_TOPOLOGY,
+}: ProjectInput & { userId: string; name: string }): Promise<Project> {
+  const snapshot = JSON.stringify(topology);
 
-export default {
-  listByUser(userId: string) {
-    return prisma.project.findMany({
-      where: { userId },
-      orderBy: { updatedAt: "desc" },
+  const project = await prisma.$transaction(async (transaction) => {
+    const created = await transaction.project.create({
+      data: { userId, name, description, topology: snapshot },
     });
-  },
 
-  findOwned(id: string, userId: string) {
-    return prisma.project.findFirst({ where: { id, userId } });
-  },
+    await transaction.configurationHistory.create({
+      data: { projectId: created.id, userId, version: 1, snapshot },
+    });
 
-  create(userId: string, data: { name: string; description: string; topology: Topology }) {
-    const topology = encodeTopology(data.topology);
-    return prisma.$transaction(async (transaction) => {
-      const project = await transaction.project.create({
-        data: { userId, name: data.name, description: data.description, topology },
+    return created;
+  });
+
+  return decode(project);
+}
+
+/** Toda consulta é escopada pelo dono: ninguém vê o projeto de outro usuário. */
+async function read({ userId }: { userId: string }): Promise<Project[]> {
+  const projects = await prisma.project.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return projects.map(decode);
+}
+
+/** O `userId` entra no `where`: o projeto de outro usuário responde 404, como se não existisse. */
+async function readById(id: string, userId: string): Promise<Project> {
+  const project = await prisma.project.findFirst({ where: { id, userId } });
+
+  if (!project) {
+    throw new Error("Project not found");
+  }
+
+  return decode(project);
+}
+
+/**
+ * Atualiza os campos enviados. Se a topologia mudou, grava uma nova revisão
+ * (versão seguinte) na mesma transação.
+ */
+async function update({
+  id,
+  userId,
+  name,
+  description,
+  topology,
+}: ProjectInput & { id: string; userId: string }): Promise<Project> {
+  const project = await prisma.$transaction(async (transaction) => {
+    const current = await transaction.project.findFirst({ where: { id, userId } });
+
+    if (!current) {
+      throw new Error("Project not found");
+    }
+
+    const snapshot = topology ? JSON.stringify(topology) : undefined;
+    const updated = await transaction.project.update({
+      where: { id },
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(snapshot !== undefined ? { topology: snapshot } : {}),
+      },
+    });
+
+    if (snapshot !== undefined && snapshot !== current.topology) {
+      const latest = await transaction.configurationHistory.aggregate({
+        where: { projectId: id },
+        _max: { version: true },
       });
+
       await transaction.configurationHistory.create({
-        data: { projectId: project.id, userId, version: 1, snapshot: topology },
+        data: { projectId: id, userId, version: (latest._max.version ?? 0) + 1, snapshot },
       });
-      return project;
-    });
-  },
+    }
 
-  update(
-    id: string,
-    userId: string,
-    data: { name?: string; description?: string; topology?: Topology },
-  ) {
-    return prisma.$transaction(async (transaction) => {
-      const current = await transaction.project.findFirst({ where: { id, userId } });
-      if (!current) return null;
+    return updated;
+  });
 
-      const topology = data.topology ? encodeTopology(data.topology) : undefined;
-      const project = await transaction.project.update({
-        where: { id },
-        data: {
-          ...(data.name !== undefined ? { name: data.name } : {}),
-          ...(data.description !== undefined ? { description: data.description } : {}),
-          ...(topology !== undefined ? { topology } : {}),
-        },
-      });
+  return decode(project);
+}
 
-      if (topology !== undefined && topology !== current.topology) {
-        const latest = await transaction.configurationHistory.aggregate({
-          where: { projectId: id },
-          _max: { version: true },
-        });
-        await transaction.configurationHistory.create({
-          data: {
-            projectId: id,
-            userId,
-            version: (latest._max.version ?? 0) + 1,
-            snapshot: topology,
-          },
-        });
-      }
-      return project;
-    });
-  },
+/** `onDelete: Cascade` no schema apaga o histórico junto. */
+async function remove(id: string, userId: string): Promise<boolean> {
+  await readById(id, userId);
 
-  delete(id: string, userId: string) {
-    return prisma.project.deleteMany({ where: { id, userId } });
-  },
+  await prisma.project.delete({ where: { id } });
 
-  history(id: string) {
-    return prisma.configurationHistory.findMany({
-      where: { projectId: id },
-      orderBy: { version: "desc" },
-    });
-  },
-};
+  return true;
+}
+
+/** Revisões do projeto, da mais recente para a mais antiga. */
+async function readHistory(id: string, userId: string): Promise<ProjectRevision[]> {
+  await readById(id, userId);
+
+  const revisions = await prisma.configurationHistory.findMany({
+    where: { projectId: id },
+    orderBy: { version: "desc" },
+  });
+
+  return revisions.map((revision) => ({ ...revision, snapshot: JSON.parse(revision.snapshot) as Topology }));
+}
+
+export default { create, read, readById, update, remove, readHistory };

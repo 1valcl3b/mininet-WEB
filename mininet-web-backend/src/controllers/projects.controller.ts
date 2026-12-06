@@ -1,70 +1,103 @@
 import type { Request, Response } from "express";
 
-import HttpError from "../errors/HttpError.js";
-import { validatedBody } from "../middlewares/validate.js";
-import AuditLog from "../models/AuditLog.js";
-import Project, { decodeTopology } from "../models/Project.js";
-import { createProjectSchema, updateProjectSchema } from "../schemas/project.schema.js";
-import { topologySchema } from "../schemas/topology.schema.js";
-import { isProjectActive } from "../services/topologyRuntime.js";
+import HttpError from "@/errors/HttpError.ts";
+import { validated } from "@/middlewares/validate.ts";
+import AuditLog from "@/models/AuditLog.ts";
+import Project from "@/models/Project.ts";
+import {
+  createProjectSchema,
+  removeProjectSchema,
+  showProjectSchema,
+  updateProjectSchema,
+} from "@/schemas/project.schema.ts";
+import { isProjectActive } from "@/services/topologyRuntime.ts";
 
-type CreateProject = ReturnType<typeof createProjectSchema.parse>;
-type UpdateProject = ReturnType<typeof updateProjectSchema.parse>;
-
-function serializeProject(project: Awaited<ReturnType<typeof Project.create>>) {
-  return { ...project, topology: decodeTopology(project.topology) };
-}
-
-async function list(req: Request, res: Response) {
-  const projects = await Project.listByUser(req.userId!);
-  res.json({ projects: projects.map(serializeProject) });
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("Unique constraint");
 }
 
 async function create(req: Request, res: Response) {
-  const input = validatedBody<CreateProject>(req);
-  const topology = input.topology ?? topologySchema.parse({ version: 1, nodes: [], links: [] });
-  const project = await Project.create(req.userId!, {
-    name: input.name,
-    description: input.description,
-    topology,
-  });
-  await AuditLog.create(req.userId!, "project.created", { name: project.name }, project.id);
-  res.status(201).json({ project: serializeProject(project) });
+  const { body } = validated(req, createProjectSchema);
+
+  try {
+    // `req.userId` é o dono: o cliente não escolhe de quem é o projeto.
+    const project = await Project.create({ ...body, userId: req.userId as string });
+
+    await AuditLog.create(req.userId as string, "project.created", { name: project.name }, project.id);
+
+    return res.status(201).json({ project });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HttpError("Já existe um projeto com esse nome.", 409);
+    }
+
+    throw error;
+  }
 }
 
 async function read(req: Request, res: Response) {
-  const project = await Project.findOwned(String(req.params.id), req.userId!);
-  if (!project) throw new HttpError("Projeto não encontrado.", 404);
-  res.json({ project: serializeProject(project) });
+  return res.json({ projects: await Project.read({ userId: req.userId as string }) });
+}
+
+async function readById(req: Request, res: Response) {
+  const { params } = validated(req, showProjectSchema);
+
+  try {
+    return res.json({ project: await Project.readById(params.id, req.userId as string) });
+  } catch {
+    throw new HttpError("Projeto não encontrado.", 404);
+  }
 }
 
 async function update(req: Request, res: Response) {
-  const input = validatedBody<UpdateProject>(req);
-  const project = await Project.update(String(req.params.id), req.userId!, input);
-  if (!project) throw new HttpError("Projeto não encontrado.", 404);
-  await AuditLog.create(req.userId!, "project.updated", {
-    fields: Object.keys(input),
-  }, project.id);
-  res.json({ project: serializeProject(project) });
+  const { params, body } = validated(req, updateProjectSchema);
+
+  try {
+    const project = await Project.update({ ...body, id: params.id, userId: req.userId as string });
+
+    await AuditLog.create(req.userId as string, "project.updated", { fields: Object.keys(body) }, project.id);
+
+    return res.json({ project });
+  } catch (error) {
+    if (error instanceof Error && error.message === "Project not found") {
+      throw new HttpError("Projeto não encontrado.", 404);
+    }
+
+    if (isUniqueViolation(error)) {
+      throw new HttpError("Já existe um projeto com esse nome.", 409);
+    }
+
+    throw error;
+  }
 }
 
 async function remove(req: Request, res: Response) {
-  const project = await Project.findOwned(String(req.params.id), req.userId!);
-  if (!project) throw new HttpError("Projeto não encontrado.", 404);
-  if (isProjectActive(project.id)) throw new HttpError("Pare a topologia antes de remover o projeto.", 409);
-  await Project.delete(project.id, req.userId!);
-  await AuditLog.create(req.userId!, "project.deleted", { name: project.name });
-  res.status(204).end();
+  const { params } = validated(req, removeProjectSchema);
+
+  const project = await Project.readById(params.id, req.userId as string).catch(() => {
+    throw new HttpError("Projeto não encontrado.", 404);
+  });
+
+  // Apagar o projeto com a rede no ar deixaria o Mininet rodando sem dono.
+  if (isProjectActive(project.id)) {
+    throw new HttpError("Pare a topologia antes de remover o projeto.", 409);
+  }
+
+  await Project.remove(project.id, req.userId as string);
+
+  await AuditLog.create(req.userId as string, "project.deleted", { name: project.name });
+
+  return res.sendStatus(204);
 }
 
-async function history(req: Request, res: Response) {
-  const project = await Project.findOwned(String(req.params.id), req.userId!);
-  if (!project) throw new HttpError("Projeto não encontrado.", 404);
-  const revisions = await Project.history(project.id);
-  res.json({ revisions: revisions.map((revision) => ({
-    ...revision,
-    snapshot: decodeTopology(revision.snapshot),
-  })) });
+async function readHistory(req: Request, res: Response) {
+  const { params } = validated(req, showProjectSchema);
+
+  try {
+    return res.json({ revisions: await Project.readHistory(params.id, req.userId as string) });
+  } catch {
+    throw new HttpError("Projeto não encontrado.", 404);
+  }
 }
 
-export default { list, create, read, update, remove, history };
+export default { create, read, readById, update, remove, readHistory };

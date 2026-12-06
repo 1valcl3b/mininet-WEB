@@ -20,8 +20,12 @@ Protocolo: a conexão começa com uma linha JSON.
   {"type": "terminal", "pid": N, "name": "host_1"}
       -> {"ok": true} e, depois disso, o fluxo cru do pty_bridge.py (quadros na entrada,
          bytes do terminal na saída), ou {"ok": false, "message": "..."}.
+  {"type": "pingall", "pings": [{"pid": N, "address": "10.0.1.10"}, ...]}
+      -> {"ok": true, "results": [true, false, ...]} (um ping de dentro do nó N para o endereço),
+         ou {"ok": false, "message": "..."}.
 """
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -33,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 SOCKET_PATH = os.environ.get("MININET_WEB_AGENT_SOCKET", "/run/mininet-web/agent.sock")
 LOG_PATH = os.path.join(os.path.dirname(SOCKET_PATH), "agent.log")
@@ -41,6 +46,8 @@ BRIDGE = os.path.join(SCRIPTS_DIR, "pty_bridge.py")
 READY_MARKER = "MININET_WEB_READY"
 STOP_GRACE_SECONDS = 20
 NODE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+MAX_PINGS = 4000
+PING_WORKERS = 32
 
 allowed_uid = 0
 state_lock = threading.Lock()
@@ -188,6 +195,46 @@ def handle_terminal(conn, header):
     log(f"terminal fechado: {name}")
 
 
+def ping_from(pid, address):
+    """Ping de dentro do namespace do nó. Dois pacotes: o primeiro pode se perder na resolução ARP."""
+    try:
+        result = subprocess.run(
+            ["mnexec", "-a", str(pid), "ping", "-n", "-q", "-c", "2", "-i", "0.2", "-W", "1", address],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0
+
+
+def handle_pingall(conn, header):
+    lock = threading.Lock()
+    pings = header.get("pings")
+    if not isinstance(pings, list) or not 0 < len(pings) <= MAX_PINGS:
+        send_json(conn, lock, {"ok": False, "message": "Pedido de pingall inválido."})
+        return
+    with state_lock:
+        allowed = set(current_run["pids"]) if current_run else set()
+    jobs = []
+    for item in pings:
+        pid = item.get("pid") if isinstance(item, dict) else None
+        address = item.get("address") if isinstance(item, dict) else None
+        try:
+            # Só IPv4 literal: o endereço vai como argumento do ping, rodando como root.
+            address = str(ipaddress.IPv4Address(address))
+        except (ValueError, TypeError):
+            address = None
+        if not isinstance(pid, int) or pid not in allowed or address is None:
+            send_json(conn, lock, {"ok": False, "message": "O pingall referencia um nó fora da rede em execução."})
+            return
+        jobs.append((pid, address))
+
+    log(f"pingall: {len(jobs)} pings")
+    with ThreadPoolExecutor(max_workers=PING_WORKERS) as pool:
+        results = list(pool.map(lambda job: ping_from(*job), jobs))
+    send_json(conn, lock, {"ok": True, "results": results})
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         conn = self.request
@@ -206,6 +253,8 @@ class Handler(socketserver.BaseRequestHandler):
                 handle_run(conn, header)
             elif kind == "terminal":
                 handle_terminal(conn, header)
+            elif kind == "pingall":
+                handle_pingall(conn, header)
         except (BrokenPipeError, ConnectionResetError):
             pass
 

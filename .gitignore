@@ -3,3 +3,6 @@ mininet-web-backend/topo.py
 mininet-web-backend/.env
 mininet-web-backend/prisma/*.db
 mininet-web-backend/dist/
+mininet-web-backend/prisma/*.db-journal
+__pycache__/
+*.pyc

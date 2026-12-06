@@ -1,11 +1,12 @@
 import { Router } from "express";
 
-import LogsController, { logsQuerySchema } from "../controllers/logs.controller.js";
-import { isAuthenticated } from "../middlewares/isAuthenticated.js";
-import { validate } from "../middlewares/validate.js";
+import LogController from "@/controllers/logs.controller.ts";
+import { isAuthenticated } from "@/middlewares/isAuthenticated.ts";
+import { validate } from "@/middlewares/validate.ts";
+import { readLogsSchema } from "@/schemas/log.schema.ts";
 
 const router = Router();
 
-router.get("/", isAuthenticated, validate(logsQuerySchema, "query"), LogsController.list);
+router.get("/logs", isAuthenticated, validate(readLogsSchema), LogController.read);
 
 export default router;

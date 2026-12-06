@@ -7,15 +7,17 @@
     "dev": "node scripts/dev.mjs",
     "dev:api": "tsx watch --env-file=.env src/index.ts",
     "agent": "sudo python3 scripts/mininet_agent.py",
-    "build": "tsc",
-    "start": "node --env-file=.env dist/index.js",
+    "start": "tsx --env-file=.env src/index.ts",
     "typecheck": "tsc --noEmit",
+    "test": "npm run db:test && NODE_ENV=test tsx --env-file=.env.test --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "test:coverage": "npm run db:test && NODE_ENV=test tsx --env-file=.env.test --test --experimental-test-coverage --test-concurrency=1 \"src/**/*.test.ts\"",
+    "db:test": "rm -f prisma/test.db && node --env-file=.env.test ./node_modules/prisma/build/index.js migrate deploy && node --env-file=.env.test ./node_modules/prisma/build/index.js generate",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy && prisma generate",
-    "db:studio": "prisma studio",
-    "db:test": "node --env-file=.env.test ./node_modules/prisma/build/index.js migrate deploy && node --env-file=.env.test ./node_modules/prisma/build/index.js generate",
-    "test": "npm run db:test && NODE_ENV=test tsx --env-file=.env.test --test --test-concurrency=1 \"src/**/*.test.ts\""
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma migrate reset",
+    "db:studio": "prisma studio"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.1",

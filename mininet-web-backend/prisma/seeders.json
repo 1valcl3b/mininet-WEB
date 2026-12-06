@@ -1,0 +1,54 @@
+{
+  "users": [
+    { "username": "demo", "password": "senha-de-desenvolvimento" },
+    { "username": "aluno", "password": "senha-de-desenvolvimento" }
+  ],
+  "projects": [
+    {
+      "name": "Projeto Demonstração",
+      "description": "Duas redes ligadas por roteadores, com saída para a internet pelo NAT.",
+      "owner": "demo",
+      "topology": {
+        "version": 1,
+        "nodes": [
+          { "id": "host-1", "type": "host", "x": 120, "y": 430 },
+          { "id": "host-2", "type": "host", "x": 300, "y": 430 },
+          { "id": "switch-1", "type": "switch", "x": 210, "y": 300 },
+          { "id": "router-1", "type": "router", "x": 330, "y": 170 },
+          { "id": "router-2", "type": "router", "x": 620, "y": 170 },
+          { "id": "switch-2", "type": "switch", "x": 700, "y": 300 },
+          { "id": "host-3", "type": "host", "x": 620, "y": 430 },
+          { "id": "host-4", "type": "host", "x": 800, "y": 430 },
+          { "id": "nat-1", "type": "nat", "x": 780, "y": 60 }
+        ],
+        "links": [
+          { "source": "host-1", "target": "switch-1" },
+          { "source": "host-2", "target": "switch-1" },
+          { "source": "switch-1", "target": "router-1" },
+          { "source": "router-1", "target": "router-2" },
+          { "source": "router-2", "target": "switch-2" },
+          { "source": "switch-2", "target": "host-3" },
+          { "source": "switch-2", "target": "host-4" },
+          { "source": "router-2", "target": "nat-1" }
+        ]
+      }
+    },
+    {
+      "name": "Rede simples",
+      "description": "Dois hosts num switch, sem roteamento.",
+      "owner": "aluno",
+      "topology": {
+        "version": 1,
+        "nodes": [
+          { "id": "host-1", "type": "host", "x": 150, "y": 300 },
+          { "id": "switch-1", "type": "switch", "x": 330, "y": 180 },
+          { "id": "host-2", "type": "host", "x": 510, "y": 300 }
+        ],
+        "links": [
+          { "source": "host-1", "target": "switch-1" },
+          { "source": "host-2", "target": "switch-1" }
+        ]
+      }
+    }
+  ]
+}

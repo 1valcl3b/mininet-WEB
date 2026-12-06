@@ -1,19 +1,13 @@
 import type { Request, Response } from "express";
-import { z } from "zod";
 
-import { validatedBody } from "../middlewares/validate.js";
-import AuditLog from "../models/AuditLog.js";
+import { validated } from "@/middlewares/validate.ts";
+import AuditLog from "@/models/AuditLog.ts";
+import { readLogsSchema } from "@/schemas/log.schema.ts";
 
-export const logsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-}).strict();
+async function read(req: Request, res: Response) {
+  const { query } = validated(req, readLogsSchema);
 
-type LogsQuery = ReturnType<typeof logsQuerySchema.parse>;
-
-async function list(req: Request, res: Response) {
-  const { limit } = validatedBody<LogsQuery>(req, "query");
-  const logs = await AuditLog.listByUser(req.userId!, limit);
-  res.json({ logs: logs.map((log) => ({ ...log, details: JSON.parse(log.details) })) });
+  return res.json({ logs: await AuditLog.read({ userId: req.userId as string, limit: query.limit }) });
 }
 
-export default { list };
+export default { read };

@@ -43,3 +43,5 @@ export const topologySchema = z.object({
 });
 
 export type Topology = z.infer<typeof topologySchema>;
+/** Plano de endereçamento de uma topologia ainda não salva (o diagrama em edição). */
+export const planTopologySchema = z.object({ body: topologySchema });

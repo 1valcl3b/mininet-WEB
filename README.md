@@ -29,6 +29,7 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
   cp .env.example .env
   npm install
   npm run db:deploy
+  npm run db:seed     # opcional: usuários demo e aluno (senha: senha-de-desenvolvimento)
   npm run dev
   ```
 
@@ -54,7 +55,7 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
   npm run typecheck
   ```
 
-  A documentação interativa fica em <http://127.0.0.1:3000/api/docs>.
+  A documentação interativa fica em <http://127.0.0.1:3000/api/docs>. O arquivo `mininet-web-backend/requests.http` tem exemplos de todas as rotas (extensão REST Client do VS Code).
 
 ## Executar a rede e acessar os terminais
 
@@ -72,5 +73,6 @@ O endereçamento é automático e derivado do desenho; o painel **Networks** e a
 - **Endereços:** numa rede, os roteadores ficam com `.1`, `.2`…, e os hosts começam em `.10`. O gateway de cada host é o primeiro roteador da rede dele. Uma rede sem roteador recebe endereços, mas fica isolada.
 - **Roteamento:** cada roteador é um `LinuxRouter` (encaminhamento IP ligado, como no exemplo `linuxrouter.py` do Mininet). Para as redes que não estão ligadas a ele, o Mininet-WEB calcula o próximo salto pelo menor caminho entre roteadores e instala rotas estáticas (`ip route add`).
 - **Internet (NAT):** ligue um nó NAT a um roteador ou a um switch. Os roteadores ganham uma rota padrão em direção ao NAT mais próximo, e, numa rede sem roteador, o NAT é o gateway dos hosts. O NAT do Mininet-WEB fica no próprio namespace e sai pela máquina por um par veth (`mnweb-nat1`, rede `172.16.255.0/30`). Na máquina, ele só cria esse veth e três regras de iptables marcadas com o comentário `mininet-web` (aceitar o tráfego do veth e mascarar o IP do NAT), e liga o `ip_forward` se estiver desligado. Tudo isso é desfeito ao parar a rede. Os nós recebem um `resolv.conf` próprio com os servidores DNS reais da máquina, porque o `127.0.0.53` do systemd-resolved não existe dentro dos namespaces. Para conferir na máquina: `sudo iptables -S FORWARD | grep mininet-web`.
+- **Pingall:** com a rede no ar, **Pingall Test** (ou **Run > Pingall Test**) faz cada dispositivo com IP (hosts, roteadores e NAT) pingar todos os outros, como o `pingall` do Mininet. Cada um ganha uma carta: **verde piscando** se alcançou todos, **amarela** se deixou de alcançar algum dispositivo que os outros alcançam, e **vermelha** se não alcançou ninguém ou se ninguém o alcançou. Assim, um host caído fica vermelho sem deixar os outros amarelos. Passe o mouse na carta para ver quem não respondeu. Switches não têm IP e ficam de fora.
 - O `topo.py` exportado (**File > Export topo.py**) é o mesmo que o Mininet-WEB executa, e pode ser rodado à parte com `sudo python3 topo.py`, que abre o CLI do Mininet.
 

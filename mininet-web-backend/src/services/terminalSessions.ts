@@ -3,8 +3,8 @@ import type net from "node:net";
 
 import type { WebSocket } from "ws";
 
-import { openAgentConnection, readAgentReply } from "./agentClient.js";
-import { getRuntimeNode, onRuntimeStopped } from "./topologyRuntime.js";
+import { openAgentConnection, readAgentReply } from "@/lib/agentClient.ts";
+import { getRuntimeNode, onRuntimeStopped } from "@/services/topologyRuntime.ts";
 
 const ticketTtlMs = 30_000;
 const maxSessionsPerUser = 16;

@@ -1,6 +1,6 @@
-import HttpError from "../errors/HttpError.js";
-import { topologySchema, type Topology } from "../schemas/topology.schema.js";
-import { mininetName, planAddressing, type AddressPlan } from "./addressing.js";
+import HttpError from "@/errors/HttpError.ts";
+import { topologySchema, type Topology } from "@/schemas/topology.schema.ts";
+import { mininetName, planAddressing, type AddressPlan } from "@/services/addressing.ts";
 
 export { mininetName };
 

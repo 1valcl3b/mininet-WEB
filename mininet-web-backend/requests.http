@@ -1,0 +1,209 @@
+@host = http://127.0.0.1:3000/api
+@token = {{signin.response.body.$.token}}
+@projectId = {{createdProject.response.body.$.project.id}}
+
+### API docs (Swagger UI em http://127.0.0.1:3000/api/docs)
+
+GET {{host}}/docs.json
+
+### Componentes da paleta (público)
+
+GET {{host}}/components
+
+### Create User
+
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "carla",
+  "password": "senha-de-desenvolvimento"
+}
+
+### Create User already registered (409)
+
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "CARLA",
+  "password": "senha-de-desenvolvimento"
+}
+
+### Create User with short password (400)
+
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "carla",
+  "password": "123"
+}
+
+### Create User with unknown field (400)
+
+POST {{host}}/users
+Content-Type: application/json
+
+{
+  "username": "carla2",
+  "password": "senha-de-desenvolvimento",
+  "id": "escolhido-pelo-cliente"
+}
+
+### Signin (usuário do seed: npm run db:seed)
+
+# @name signin
+POST {{host}}/signin
+Content-Type: application/json
+
+{
+  "username": "demo",
+  "password": "senha-de-desenvolvimento"
+}
+
+### Signin with wrong password (401)
+
+POST {{host}}/signin
+Content-Type: application/json
+
+{
+  "username": "demo",
+  "password": "senha-errada"
+}
+
+### Me
+
+GET {{host}}/users/me
+Authorization: Bearer {{token}}
+
+### Me without token (401)
+
+GET {{host}}/users/me
+
+### Create Project
+
+# @name createdProject
+POST {{host}}/projects
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Laboratório 1",
+  "description": "Dois hosts e um roteador",
+  "topology": {
+    "version": 1,
+    "nodes": [
+      { "id": "host-1", "type": "host", "x": 100, "y": 200 },
+      { "id": "router-1", "type": "router", "x": 300, "y": 200 },
+      { "id": "host-2", "type": "host", "x": 500, "y": 200 }
+    ],
+    "links": [
+      { "source": "host-1", "target": "router-1" },
+      { "source": "router-1", "target": "host-2" }
+    ]
+  }
+}
+
+### Create Project with link to a missing node (400)
+
+POST {{host}}/projects
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Inválido",
+  "topology": {
+    "version": 1,
+    "nodes": [{ "id": "host-1", "type": "host", "x": 0, "y": 0 }],
+    "links": [{ "source": "host-1", "target": "nao-existe" }]
+  }
+}
+
+### Read Projects
+
+GET {{host}}/projects
+Authorization: Bearer {{token}}
+
+### Read Project by id
+
+GET {{host}}/projects/{{projectId}}
+Authorization: Bearer {{token}}
+
+### Read Project with invalid id (400)
+
+GET {{host}}/projects/123
+Authorization: Bearer {{token}}
+
+### Update Project (nova topologia cria uma revisão)
+
+PUT {{host}}/projects/{{projectId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "name": "Laboratório 1 (revisado)"
+}
+
+### Project history
+
+GET {{host}}/projects/{{projectId}}/history
+Authorization: Bearer {{token}}
+
+### Addressing plan + topo.py of a topology (público, nada é salvo)
+
+POST {{host}}/topology/plan
+Content-Type: application/json
+
+{
+  "version": 1,
+  "nodes": [
+    { "id": "host-1", "type": "host", "x": 0, "y": 0 },
+    { "id": "router-1", "type": "router", "x": 0, "y": 0 },
+    { "id": "nat-1", "type": "nat", "x": 0, "y": 0 }
+  ],
+  "links": [
+    { "source": "host-1", "target": "router-1" },
+    { "source": "router-1", "target": "nat-1" }
+  ]
+}
+
+### Start the project network (precisa do agente root: npm run dev)
+
+POST {{host}}/projects/{{projectId}}/start
+Authorization: Bearer {{token}}
+
+### Runtime status
+
+GET {{host}}/runtime/status
+Authorization: Bearer {{token}}
+
+### Pingall (com a rede no ar)
+
+POST {{host}}/runtime/pingall
+Authorization: Bearer {{token}}
+
+### Terminal ticket for a node (com a rede no ar)
+
+POST {{host}}/runtime/terminals
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "nodeId": "host-1"
+}
+
+### Stop the project network
+
+POST {{host}}/projects/{{projectId}}/stop
+Authorization: Bearer {{token}}
+
+### Audit logs
+
+GET {{host}}/logs?limit=20
+Authorization: Bearer {{token}}
+
+### Delete Project
+
+DELETE {{host}}/projects/{{projectId}}
+Authorization: Bearer {{token}}

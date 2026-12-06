@@ -4,21 +4,18 @@ import express from "express";
 import morgan from "morgan";
 import swaggerUi from "swagger-ui-express";
 
-import { listComponents } from "./controllers/components.controller.js";
-import { plan as planTopology } from "./controllers/topology.controller.js";
-import swaggerSpec from "./docs/swagger.js";
-import { errorHandler, notFoundHandler } from "./middlewares/errorHandlers.js";
-import { corsMiddleware } from "./middlewares/cors.js";
-import { isAuthenticated } from "./middlewares/isAuthenticated.js";
-import { validate } from "./middlewares/validate.js";
-import { attachTerminalServer } from "./realtime/terminalSocket.js";
-import authRoutes from "./routes/auth.routes.js";
-import logsRoutes from "./routes/logs.routes.js";
-import projectsRoutes from "./routes/projects.routes.js";
-import usersRoutes from "./routes/users.routes.js";
-import { terminalRequestSchema } from "./schemas/runtime.schema.js";
-import { createTerminalTicket } from "./services/terminalSessions.js";
-import { getRuntimeStatus, stopRuntimeOnShutdown } from "./services/topologyRuntime.js";
+import swaggerSpec from "@/docs/swagger.ts";
+import { attachTerminalServer } from "@/lib/terminalSocket.ts";
+import { corsMiddleware } from "@/middlewares/cors.ts";
+import { errorHandler, notFoundHandler } from "@/middlewares/errorHandlers.ts";
+import authRoutes from "@/routes/auth.routes.ts";
+import logRoutes from "@/routes/logs.routes.ts";
+import projectRoutes from "@/routes/projects.routes.ts";
+import runtimeRoutes from "@/routes/runtime.routes.ts";
+import systemRoutes from "@/routes/system.routes.ts";
+import topologyRoutes from "@/routes/topology.routes.ts";
+import userRoutes from "@/routes/users.routes.ts";
+import { stopRuntimeOnShutdown } from "@/services/topologyRuntime.ts";
 
 const app = express();
 
@@ -30,24 +27,27 @@ if (process.env.NODE_ENV !== "test") {
 app.use(corsMiddleware);
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
-app.get("/api/components", listComponents);
-app.post("/api/topology/plan", planTopology);
-app.get("/api/docs.json", (_req, res) => res.json(swaggerSpec));
+/** A especificação crua, para importar em outras ferramentas (Insomnia, Postman). */
+app.get("/api/docs.json", (_req, res) => {
+  res.json(swaggerSpec);
+});
+
+/** A documentação interativa. `persistAuthorization` mantém o token entre recarregamentos. */
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   customSiteTitle: "Mininet-WEB API",
   swaggerOptions: { persistAuthorization: true },
 }));
 
-app.use("/api/users", usersRoutes);
+app.use("/api", systemRoutes);
+app.use("/api", topologyRoutes);
+app.use("/api", userRoutes);
 app.use("/api", authRoutes);
-app.use("/api/projects", projectsRoutes);
-app.use("/api/logs", logsRoutes);
-app.get("/api/runtime/status", isAuthenticated, (req, res) => res.json(getRuntimeStatus(req.userId!)));
-app.post("/api/runtime/terminals", isAuthenticated, validate(terminalRequestSchema), (req, res) => {
-  res.status(201).json(createTerminalTicket(req.userId!, (req.body as { nodeId: string }).nodeId));
-});
+app.use("/api", projectRoutes);
+app.use("/api", runtimeRoutes);
+app.use("/api", logRoutes);
+
 app.use(notFoundHandler);
+
 app.use(errorHandler);
 
 const isMainModule = process.argv[1] !== undefined &&

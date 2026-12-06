@@ -3,10 +3,11 @@ import type net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import HttpError from "../errors/HttpError.js";
-import type { Topology } from "../schemas/topology.schema.js";
-import { onJsonLines, openAgentConnection } from "./agentClient.js";
-import { generateTopologyScript, mininetName, RUNTIME_READY_MARKER } from "./topology.js";
+import HttpError from "@/errors/HttpError.ts";
+import type { Topology } from "@/schemas/topology.schema.ts";
+import { type AddressPlan, planAddressing } from "@/services/addressing.ts";
+import { onJsonLines, openAgentConnection } from "@/lib/agentClient.ts";
+import { generateTopologyScript, mininetName, RUNTIME_READY_MARKER } from "@/services/topology.ts";
 
 const backendDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const topologyFile = path.join(backendDirectory, "topo.py");
@@ -33,6 +34,8 @@ interface RuntimeState {
   ownerId: string | null;
   projectId: string | null;
   topology: Topology | null;
+  /** Endereços da rede em execução (os mesmos que foram para o topo.py). */
+  plan: AddressPlan | null;
   nodes: Map<string, RuntimeNode>;
 }
 
@@ -47,6 +50,7 @@ const runtime: RuntimeState = {
   ownerId: null,
   projectId: null,
   topology: null,
+  plan: null,
   nodes: new Map(),
 };
 
@@ -135,11 +139,13 @@ export async function startTopology(topology: Topology, userId: string, projectI
     throw new HttpError("Já existe uma topologia em execução ou iniciando.", 409);
   }
 
-  const script = generateTopologyScript(topology);
+  const plan = planAddressing(topology);
+  const script = generateTopologyScript(topology, plan);
   runtime.phase = "starting";
   runtime.ownerId = userId;
   runtime.projectId = projectId;
   runtime.topology = topology;
+  runtime.plan = plan;
   runtime.output = "";
   runtime.outputLine = "";
   runtime.exitCode = null;
@@ -181,6 +187,14 @@ export async function stopTopology(userId: string, projectId: string) {
 
 export function isProjectActive(projectId: string): boolean {
   return runtime.projectId === projectId && ["starting", "running", "stopping", "cleanup-needed"].includes(runtime.phase);
+}
+
+/** Nós e endereços da rede em execução do usuário (para o pingall). */
+export function getRunningNetwork(userId: string): { nodes: RuntimeNode[]; plan: AddressPlan } {
+  if (runtime.ownerId !== userId || runtime.phase !== "running" || !runtime.plan) {
+    throw new HttpError("Inicie a topologia (Run > Start Topology) antes do Pingall.", 409);
+  }
+  return { nodes: [...runtime.nodes.values()], plan: runtime.plan };
 }
 
 /** Nó da rede em execução do usuário, para abrir um terminal nele. */

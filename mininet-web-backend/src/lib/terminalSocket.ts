@@ -3,8 +3,8 @@ import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
 
-import { allowedOrigins } from "../middlewares/cors.js";
-import { attachTerminal } from "../services/terminalSessions.js";
+import { allowedOrigins } from "@/middlewares/cors.ts";
+import { attachTerminal } from "@/services/terminalSessions.ts";
 
 export const TERMINAL_SOCKET_PATH = "/api/runtime/terminal";
 

@@ -1,6 +1,6 @@
 import net from "node:net";
 
-import HttpError from "../errors/HttpError.js";
+import HttpError from "@/errors/HttpError.ts";
 
 /*
  * Cliente do agente root (scripts/mininet_agent.py). O backend nunca roda sudo:

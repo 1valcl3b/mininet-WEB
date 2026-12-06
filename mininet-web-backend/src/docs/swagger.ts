@@ -41,6 +41,13 @@ const swaggerSpec = {
         security: [{ bearerAuth: [] }],
       },
     },
+    "/runtime/pingall": {
+      post: {
+        summary: "Pingall na rede em execução",
+        description: "Cada dispositivo com IP (hosts, roteadores, NAT) pinga todos os outros. Retorna o resultado por dispositivo.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
     "/logs": { get: { summary: "Listar log de auditoria", security: [{ bearerAuth: [] }] } },
   },
 };

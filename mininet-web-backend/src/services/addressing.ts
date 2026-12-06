@@ -1,4 +1,4 @@
-import type { Topology } from "../schemas/topology.schema.js";
+import type { Topology } from "@/schemas/topology.schema.ts";
 
 /** Nome do nó no Mininet, derivado do id usado no editor. */
 export function mininetName(id: string): string {

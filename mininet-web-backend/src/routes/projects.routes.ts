@@ -1,21 +1,24 @@
 import { Router } from "express";
 
-import ProjectsController from "../controllers/projects.controller.js";
-import RuntimeController from "../controllers/runtime.controller.js";
-import { isAuthenticated } from "../middlewares/isAuthenticated.js";
-import { validate } from "../middlewares/validate.js";
-import { createProjectSchema, projectIdSchema, updateProjectSchema } from "../schemas/project.schema.js";
+import ProjectController from "@/controllers/projects.controller.ts";
+import { isAuthenticated } from "@/middlewares/isAuthenticated.ts";
+import { requireJsonContentType as requireJson } from "@/middlewares/requireJsonContentType.ts";
+import { validate } from "@/middlewares/validate.ts";
+import {
+  createProjectSchema,
+  removeProjectSchema,
+  showProjectSchema,
+  updateProjectSchema,
+} from "@/schemas/project.schema.ts";
 
 const router = Router();
 
-router.use(isAuthenticated);
-router.get("/", ProjectsController.list);
-router.post("/", validate(createProjectSchema), ProjectsController.create);
-router.get("/:id/history", validate(projectIdSchema, "params"), ProjectsController.history);
-router.post("/:id/start", validate(projectIdSchema, "params"), RuntimeController.start);
-router.post("/:id/stop", validate(projectIdSchema, "params"), RuntimeController.stop);
-router.get("/:id", validate(projectIdSchema, "params"), ProjectsController.read);
-router.put("/:id", validate(projectIdSchema, "params"), validate(updateProjectSchema), ProjectsController.update);
-router.delete("/:id", validate(projectIdSchema, "params"), ProjectsController.remove);
+// Nenhuma rota de projetos é pública.
+router.post("/projects", isAuthenticated, requireJson, validate(createProjectSchema), ProjectController.create);
+router.get("/projects", isAuthenticated, ProjectController.read);
+router.get("/projects/:id", isAuthenticated, validate(showProjectSchema), ProjectController.readById);
+router.put("/projects/:id", isAuthenticated, requireJson, validate(updateProjectSchema), ProjectController.update);
+router.delete("/projects/:id", isAuthenticated, validate(removeProjectSchema), ProjectController.remove);
+router.get("/projects/:id/history", isAuthenticated, validate(showProjectSchema), ProjectController.readHistory);
 
 export default router;

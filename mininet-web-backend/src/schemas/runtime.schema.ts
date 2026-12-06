@@ -1,5 +1,7 @@
 import { z } from "zod";
 
-export const terminalRequestSchema = z.object({
+const terminalBody = z.strictObject({
   nodeId: z.string().min(1).max(64),
-}).strict();
+});
+
+export const createTerminalSchema = z.object({ body: terminalBody });

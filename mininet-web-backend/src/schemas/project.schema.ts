@@ -1,21 +1,32 @@
 import { z } from "zod";
 
-import { topologySchema } from "./topology.schema.js";
+import { topologySchema } from "@/schemas/topology.schema.ts";
 
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(500).optional().default(""),
-  topology: topologySchema.optional(),
-}).strict();
+const name = z.string().trim().min(1, "O nome é obrigatório").max(80);
+const description = z.string().trim().max(500);
 
-export const updateProjectSchema = z.object({
-  name: z.string().trim().min(1).max(80).optional(),
-  description: z.string().trim().max(500).optional(),
+const createBody = z.strictObject({
+  name,
+  description: description.optional().default(""),
   topology: topologySchema.optional(),
-}).strict().refine((value) => Object.keys(value).length > 0, {
+});
+
+const updateBody = z.strictObject({
+  name: name.optional(),
+  description: description.optional(),
+  topology: topologySchema.optional(),
+}).refine((value) => Object.keys(value).length > 0, {
   message: "Informe ao menos um campo para atualizar.",
 });
 
-export const projectIdSchema = z.object({
-  id: z.string().uuid(),
-}).strict();
+const params = z.object({
+  id: z.string().uuid("O id deve ser um UUID"),
+});
+
+export const createProjectSchema = z.object({ body: createBody });
+export const showProjectSchema = z.object({ params });
+export const updateProjectSchema = z.object({ params, body: updateBody });
+export const removeProjectSchema = z.object({ params });
+
+export type CreateProjectBody = z.infer<typeof createBody>;
+export type UpdateProjectBody = z.infer<typeof updateBody>;

@@ -72,6 +72,7 @@ import { downloadTopology, exportPythonTopology, getTopologyData, openTopology, 
 import { clearAddressing, renderAddressing } from "./modules/addressing-view.js";
 import { getTopologyRuntimeStatus, startTopologyRuntime, stopTopologyRuntime } from "./modules/topology-runtime.js";
 import { closeAllTerminals, openTerminal } from "./modules/terminals.js";
+import { clearPingResults, renderPingResults } from "./modules/ping-view.js";
 import { links, nodeSequences, resetNodeSequences, selectedNodes } from "./modules/state.js";
 import { getCanvasPoint, showToast, updateCounters } from "./modules/ui.js";
 import { loadComponents } from "./modules/components.js";
@@ -792,6 +793,7 @@ function renderRuntimeState(runtimeNodes = []) {
         }
     });
     canvas.classList.toggle("runtime-locked", isRuntimeOnCurrentProject());
+    if (!runningNodeIds.size) clearPingResults();
 }
 
 /*
@@ -1333,17 +1335,32 @@ canvas.addEventListener("click", event => {
 });
 
 /*
- * Pingall é apenas demonstrativo nesta etapa.
+ * Pingall: com a rede no ar, cada dispositivo com IP pinga todos os outros (pelo agente root).
  */
-pingallButton.addEventListener("click", () => {
-    const nodes = document.querySelectorAll(".network-node").length;
-
-    if (nodes < 2) {
-        showToast("Add at least two components..");
+pingallButton.addEventListener("click", async () => {
+    if (!isRuntimeOnCurrentProject() || runtimeStatus !== "running") {
+        showToast("Inicie a topologia (Run > Start Topology) para fazer o Pingall.");
         return;
     }
+    if (pingallButton.disabled) return;
 
-    showToast("Pingall test executed.");
+    pingallButton.disabled = true;
+    pingallButton.classList.add("busy");
+    clearPingResults();
+    showToast("Pingall em andamento...");
+    try {
+        const result = await api.pingall();
+        // A rede pode ter parado enquanto esperávamos a resposta.
+        if (runtimeStatus !== "running") return;
+        renderPingResults(result);
+        const ok = result.devices.filter(device => device.status === "ok").length;
+        showToast(`Pingall: ${ok}/${result.devices.length} dispositivos alcançaram todos · ${result.received}/${result.sent} respostas (${result.dropPercent}% de perda).`);
+    } catch (error) {
+        showToast(error.message);
+    } finally {
+        pingallButton.disabled = false;
+        pingallButton.classList.remove("busy");
+    }
 });
 
 window.addEventListener("resize", () => updateLinks(links));
