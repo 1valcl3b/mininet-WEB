@@ -38,7 +38,7 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
 
   Ao iniciar uma topologia, o backend pede a senha `sudo` nesse terminal, não no navegador. **Stop Topology** envia um sinal de interrupção e chama `net.stop()`. Não exponha esta API à rede: ela controla recursos Mininet da máquina local.
 
-<!-- 3. Sirva o conteúdo de `mininet-web-frontend` por HTTP (por exemplo, com a extensão Live Server do VS Code) e abra a página. O Live Server padrão (`localhost:5500`) já está permitido no `.env.example`. --> -->
+<!-- 3. Sirva o conteúdo de `mininet-web-frontend` por HTTP (por exemplo, com a extensão Live Server do VS Code) e abra a página. O Live Server padrão (`localhost:5500`) já está permitido no `.env.example`. --> 
 
 4. Para verificar o backend:
 
