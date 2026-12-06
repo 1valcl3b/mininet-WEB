@@ -105,6 +105,22 @@ function renderNetworkList(plan, colorOf) {
         return;
     }
 
+    // A saída para a internet vem primeiro: é a informação mais fácil de perder numa lista longa.
+    (plan.uplinks || []).forEach(uplink => {
+        const item = document.createElement("div");
+        item.className = "network-item network-item-internet";
+        item.title = `${displayName(uplink.natId)} sai pela máquina (interface ${uplink.hostInterface}, ${uplink.hostAddress})`;
+        const swatch = document.createElement("span");
+        swatch.className = "network-swatch network-swatch-internet";
+        const label = document.createElement("strong");
+        label.textContent = "Internet";
+        const detail = document.createElement("span");
+        detail.className = "network-detail";
+        detail.textContent = `via ${displayName(uplink.natId)} · ${uplink.subnet}`;
+        item.append(swatch, label, detail);
+        networkList.append(item);
+    });
+
     plan.networks.forEach(network => {
         const item = document.createElement("div");
         item.className = "network-item";

@@ -54,15 +54,15 @@ describe("endereçamento automático", () => {
       ["host-1 router-1", "router-1 router-2", "router-2 router-3", "router-3 host-2"],
     ));
 
-    assert.deepEqual(plan.networks.map((n) => n.subnet), ["10.0.1.0/24", "10.0.2.0/24", "10.255.0.0/30", "10.255.0.4/30"]);
+    assert.deepEqual(plan.networks.map((n) => n.subnet), ["10.0.1.0/24", "10.0.2.0/24", "172.16.0.0/30", "172.16.0.4/30"]);
     const routes = plan.routes.map((r) => `${r.routerId}: ${r.destination} via ${r.via}`);
     assert.deepEqual(routes, [
-      "router-1: 10.0.2.0/24 via 10.255.0.2",
-      "router-1: 10.255.0.4/30 via 10.255.0.2",
-      "router-2: 10.0.1.0/24 via 10.255.0.1",
-      "router-2: 10.0.2.0/24 via 10.255.0.6",
-      "router-3: 10.0.1.0/24 via 10.255.0.5",
-      "router-3: 10.255.0.0/30 via 10.255.0.5",
+      "router-1: 10.0.2.0/24 via 172.16.0.2",
+      "router-1: 172.16.0.4/30 via 172.16.0.2",
+      "router-2: 10.0.1.0/24 via 172.16.0.1",
+      "router-2: 10.0.2.0/24 via 172.16.0.6",
+      "router-3: 10.0.1.0/24 via 172.16.0.5",
+      "router-3: 172.16.0.0/30 via 172.16.0.5",
     ]);
   });
 
@@ -71,6 +71,33 @@ describe("endereçamento automático", () => {
     assert.equal(plan.networks[0]!.gateway, null);
     assert.equal(plan.nodes[0]!.address, "10.0.1.10/24");
     assert.equal(plan.nodes[0]!.gateway, null);
+  });
+
+  it("NAT: rota padrão nos roteadores, rotas de volta no NAT e saída /30 para a máquina", () => {
+    const plan = planAddressing(topo(
+      ["host-1", "router-1", "nat-1", "host-2"],
+      ["host-1 router-1", "router-1 nat-1", "host-2 nat-1"],
+    ));
+    const routes = plan.routes.map((r) => `${r.routerId}: ${r.destination} via ${r.via}`);
+    assert.deepEqual(routes, [
+      "router-1: 10.0.2.0/24 via 172.16.0.2",
+      "router-1: default via 172.16.0.2",
+      "nat-1: 10.0.1.0/24 via 172.16.0.1",
+    ]);
+    assert.deepEqual(plan.uplinks, [{
+      natId: "nat-1", hostInterface: "mnweb-nat1", subnet: "172.16.255.0/30", hostAddress: "172.16.255.1", natAddress: "172.16.255.2",
+    }]);
+    const byId = new Map(plan.nodes.map((n) => [n.id, n]));
+    assert.equal(byId.get("host-2")!.gateway, "10.0.2.1", "sem roteador na rede, o NAT é o gateway");
+  });
+
+  it("numa rede com roteador e NAT, o gateway dos hosts é o roteador", () => {
+    const plan = planAddressing(topo(
+      ["host-1", "switch-1", "nat-1", "router-1"],
+      ["host-1 switch-1", "nat-1 switch-1", "router-1 switch-1"],
+    ));
+    assert.equal(plan.networks[0]!.gateway, "10.0.1.2");
+    assert.deepEqual(plan.routes.map((r) => `${r.routerId}: ${r.destination} via ${r.via}`), ["router-1: default via 10.0.1.1"]);
   });
 
   it("avisa quando um roteador tem dois enlaces com a mesma rede", () => {
@@ -92,9 +119,18 @@ describe("topo.py gerado", () => {
     assert.match(source, /class LinuxRouter\(Node\):/);
     assert.match(source, /self\.cmd\('sysctl -w net\.ipv4\.ip_forward=1'\)/);
     assert.match(source, /self\.addHost\('host_1', cls=Host, ip='10\.0\.1\.10\/24', defaultRoute='via 10\.0\.1\.1'\)/);
-    assert.match(source, /self\.addNode\('router_1', cls=LinuxRouter, ip=None, routes=\[\('10\.0\.2\.0\/24', '10\.255\.0\.2'\)\]\)/);
+    assert.match(source, /self\.addNode\('router_1', cls=LinuxRouter, ip=None, routes=\[\('10\.0\.2\.0\/24', '172\.16\.0\.2'\)\]\)/);
     assert.match(source, /self\.addLink\('host_1', 'router_1', params2=\{'ip': '10\.0\.1\.1\/24'\}\)/);
-    assert.match(source, /self\.addLink\('router_1', 'router_2', params1=\{'ip': '10\.255\.0\.1\/30'\}, params2=\{'ip': '10\.255\.0\.2\/30'\}\)/);
+    assert.match(source, /self\.addLink\('router_1', 'router_2', params1=\{'ip': '172\.16\.0\.1\/30'\}, params2=\{'ip': '172\.16\.0\.2\/30'\}\)/);
+  });
+
+  it("NAT próprio: veth para a máquina, sem o NAT do Mininet, e DNS para os nós", () => {
+    const source = generateTopologyScript(topo(["host-1", "nat-1"], ["host-1 nat-1"]));
+    assert.doesNotMatch(source, /from mininet\.nodelib import NAT/);
+    assert.match(source, /self\.addNode\('nat_1', cls=NAT, ip=None, uplink=\('mnweb-nat1', '172\.16\.255\.1', '172\.16\.255\.2'\), routes=\[\]\)/);
+    assert.match(source, /'--comment', 'mininet-web'/);
+    assert.match(source, /resolver = share_dns\(net\)/);
+    assert.doesNotMatch(generateTopologyScript(simple), /resolver = share_dns/);
   });
 
   it("serve para o Mininet-WEB (--managed) e para rodar à parte (CLI)", () => {
