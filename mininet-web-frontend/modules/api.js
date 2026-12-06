@@ -43,6 +43,7 @@ export const api = {
     signin: (data) => request("/signin", { method: "POST", body: data, auth: false }),
     me: () => request("/users/me"),
     components: () => request("/components", { auth: false }),
+    topologyPlan: (topology) => request("/topology/plan", { method: "POST", body: topology, auth: false }),
     projects: () => request("/projects"),
     createProject: (data) => request("/projects", { method: "POST", body: data }),
     updateProject: (id, data) => request(`/projects/${encodeURIComponent(id)}`, { method: "PUT", body: data }),

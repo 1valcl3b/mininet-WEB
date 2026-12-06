@@ -68,7 +68,8 @@ import { api } from "./modules/api.js";
 import { session } from "./modules/session.js";
 import { createNode as buildNode } from "./modules/nodes.js";
 import { createLink as buildLink, updateLinks } from "./modules/links.js";
-import { downloadTopology, exportPythonTopology, generatePythonTopology, getTopologyData, openTopology, parsePythonTopology } from "./modules/topology-io.js";
+import { downloadTopology, exportPythonTopology, getTopologyData, openTopology, parsePythonTopology } from "./modules/topology-io.js";
+import { clearAddressing, renderAddressing } from "./modules/addressing-view.js";
 import { getTopologyRuntimeStatus, startTopologyRuntime, stopTopologyRuntime } from "./modules/topology-runtime.js";
 import { closeAllTerminals, openTerminal } from "./modules/terminals.js";
 import { links, nodeSequences, resetNodeSequences, selectedNodes } from "./modules/state.js";
@@ -211,13 +212,57 @@ function restoreTopology(topologyData = undefined) {
     topologyDirty = restoredFromLocalDraft && (savedTopology.nodes.length > 0 || savedTopology.links.length > 0);
 }
 
+const EMPTY_PYTHON = "# Adicione componentes ao diagrama para gerar o topo.py.\n";
+let planTimer = null;
+let planForce = false;
+let planRequest = 0;
+
+/*
+ * Pede ao backend o plano de endereçamento e o topo.py da topologia atual.
+ * Agrupa mudanças seguidas (150 ms) e ignora respostas que chegarem fora de ordem.
+ */
 function syncPythonEditor(force = false) {
+    planForce = planForce || force;
+    clearTimeout(planTimer);
+    planTimer = setTimeout(refreshTopologyPlan, 150);
+}
+
+async function fetchTopologyPlan() {
+    const topology = getTopologyData(links);
+    if (!topology.nodes.length) return { plan: null, python: EMPTY_PYTHON };
+    return api.topologyPlan(topology);
+}
+
+async function refreshTopologyPlan() {
+    const force = planForce;
+    planForce = false;
+    const request = ++planRequest;
+
+    let result;
+    try {
+        result = await fetchTopologyPlan();
+    } catch (error) {
+        if (request !== planRequest) return;
+        clearAddressing(links);
+        updateLinks(links);
+        pythonStatus.textContent = `Não foi possível gerar o código: ${error.message}`;
+        pythonStatus.classList.add("error");
+        return;
+    }
+    if (request !== planRequest) return;
+
+    if (result.plan) {
+        renderAddressing(result.plan, links);
+    } else {
+        clearAddressing(links);
+    }
+    updateLinks(links);
+
     if (pythonCodeDirty && !force) {
         pythonStatus.textContent = "Topologia atualizada; código tem alterações pendentes.";
         return;
     }
-
-    pythonCode.value = generatePythonTopology(links);
+    pythonCode.value = result.python;
     pythonCodeDirty = false;
     pythonStatus.textContent = "Sincronizado";
     pythonStatus.classList.remove("error");
@@ -642,9 +687,14 @@ saveAsButton.addEventListener("click", () => {
     closeMenus();
 });
 
-exportPythonButton.addEventListener("click", () => {
-    exportPythonTopology(links, showToast);
+exportPythonButton.addEventListener("click", async () => {
     closeMenus();
+    try {
+        const { python } = await fetchTopologyPlan();
+        exportPythonTopology(python, showToast);
+    } catch (error) {
+        showToast(`Não foi possível gerar o topo.py: ${error.message}`);
+    }
 });
 
 toggleGridButton.addEventListener("click", () => {

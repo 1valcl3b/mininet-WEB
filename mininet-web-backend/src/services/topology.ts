@@ -1,5 +1,8 @@
 import HttpError from "../errors/HttpError.js";
 import { topologySchema, type Topology } from "../schemas/topology.schema.js";
+import { mininetName, planAddressing, type AddressPlan } from "./addressing.js";
+
+export { mininetName };
 
 const MAX_NODES = 200;
 const MAX_LINKS = 500;
@@ -7,10 +10,6 @@ const MAX_LINKS = 500;
 /** Linha que o topo.py imprime quando a rede está provisionada, seguida de {nome: pid}. */
 export const RUNTIME_READY_MARKER = "MININET_WEB_READY";
 
-/** Nome do nó no Mininet, derivado do id usado no editor. */
-export function mininetName(id: string): string {
-  return id.replace(/[^A-Za-z0-9_]/g, "_");
-}
 
 export function validateTopology(value: unknown): Topology {
   const parsed = topologySchema.safeParse(value);
@@ -54,23 +53,47 @@ export function validateTopology(value: unknown): Topology {
   return parsed.data;
 }
 
-export function generateManagedPython(value: unknown): string {
+/** Texto Python entre aspas simples (os valores já vêm validados: nomes e endereços). */
+function py(value: string): string {
+  return `'${value}'`;
+}
+
+/**
+ * Gera o topo.py da topologia, com endereçamento e rotas automáticos.
+ * O mesmo arquivo serve para os dois usos:
+ *   sudo python3 topo.py            -> sobe a rede e abre o CLI do Mininet
+ *   python3 topo.py --managed       -> modo do Mininet-WEB (o agente root executa)
+ */
+export function generateTopologyScript(value: unknown, plan?: AddressPlan): string {
   const topology = validateTopology(value);
-  const names = topology.nodes.map((node) => ({
-    name: node.id.replace(/[^A-Za-z0-9_]/g, "_"),
-    type: node.type,
-  }));
-  const nameById = new Map(topology.nodes.map((node, index) => [node.id, names[index]!.name]));
-  const switches = names.filter((node) => node.type === "switch").map((node) => node.name);
+  const addressing = plan ?? planAddressing(topology);
+  const name = (id: string) => mininetName(id);
+  const switches = topology.nodes.filter((node) => node.type === "switch").map((node) => name(node.id));
+  const plannedNode = new Map(addressing.nodes.map((node) => [node.id, node]));
+  const routesByRouter = new Map<string, string[]>();
+  for (const route of addressing.routes) {
+    const routes = routesByRouter.get(route.routerId) ?? [];
+    routes.push(`(${py(route.destination)}, ${py(route.via)})`);
+    routesByRouter.set(route.routerId, routes);
+  }
+  const interfaceAddress = new Map(addressing.interfaces.map((item) => [`${item.linkIndex}|${item.nodeId}`, item.address]));
+
   const lines = [
     "#!/usr/bin/env python3",
+    '"""Topologia gerada pelo Mininet-WEB.',
+    "",
+    "Rodar à parte:     sudo python3 topo.py            (sobe a rede e abre o CLI do Mininet)",
+    "Pelo Mininet-WEB:  python3 topo.py --managed       (executado pelo agente root)",
+    '"""',
     "import json",
     "import os",
+    "import signal",
     "import subprocess",
     "import sys",
     "import threading",
-    "import signal",
     "import time",
+    "",
+    "from mininet.cli import CLI",
     "from mininet.log import setLogLevel",
     "from mininet.net import Mininet",
     "from mininet.node import Host, Node, OVSSwitch",
@@ -78,42 +101,77 @@ export function generateManagedPython(value: unknown): string {
     "from mininet.topo import Topo",
     "",
     "",
+    "class LinuxRouter(Node):",
+    '    """Roteador Linux: um nó com encaminhamento IP ligado e rotas estáticas."""',
+    "",
+    "    def config(self, routes=(), **params):",
+    "        super().config(**params)",
+    "        self.cmd('sysctl -w net.ipv4.ip_forward=1')",
+    "        for destination, gateway in routes:",
+    "            self.cmd(f'ip route add {destination} via {gateway}')",
+    "",
+    "    def terminate(self):",
+    "        self.cmd('sysctl -w net.ipv4.ip_forward=0')",
+    "        super().terminate()",
+    "",
+    "",
     "class GeneratedTopology(Topo):",
     "    def build(self):",
   ];
 
-  for (const { name, type } of names) {
-    if (type === "switch") {
-      lines.push(`        self.addSwitch('${name}', cls=OVSSwitch, failMode='standalone')`);
-    } else if (type === "nat") {
-      lines.push(`        self.addNode('${name}', cls=NAT)`);
-    } else if (type === "router") {
-      lines.push(`        self.addNode('${name}', cls=Node)`);
+  if (addressing.networks.length) {
+    lines.push("        # Redes (endereçamento automático do Mininet-WEB):");
+    for (const network of addressing.networks) {
+      const who = network.kind === "p2p"
+        ? network.routers.map(name).join(" <-> ")
+        : network.members.map(name).join(", ");
+      const gateway = network.gateway ? `  gateway ${network.gateway}` : network.kind === "lan" ? "  (sem roteador)" : "";
+      lines.push(`        #   ${network.subnet.padEnd(15)}${gateway}  ${who}`);
+    }
+    for (const warning of addressing.warnings) lines.push(`        # Aviso: ${warning}`);
+  }
+
+  for (const node of topology.nodes) {
+    const nodeName = name(node.id);
+    const planned = plannedNode.get(node.id);
+    if (node.type === "switch") {
+      lines.push(`        self.addSwitch(${py(nodeName)}, cls=OVSSwitch, failMode='standalone')`);
+    } else if (node.type === "nat") {
+      lines.push(`        self.addNode(${py(nodeName)}, cls=NAT, ip=None)`);
+    } else if (node.type === "router") {
+      const routes = routesByRouter.get(node.id) ?? [];
+      lines.push(`        self.addNode(${py(nodeName)}, cls=LinuxRouter, ip=None, routes=[${routes.join(", ")}])`);
     } else {
-      if (type === "controller") lines.push("        # mininet-web-type: controller");
-      lines.push(`        self.addHost('${name}', cls=Host)`);
+      if (node.type === "controller") lines.push("        # mininet-web-type: controller");
+      const ip = planned?.address ? py(planned.address) : "None";
+      const route = planned?.gateway ? `, defaultRoute=${py(`via ${planned.gateway}`)}` : "";
+      lines.push(`        self.addHost(${py(nodeName)}, cls=Host, ip=${ip}${route})`);
     }
   }
 
-  for (const link of topology.links) {
-    lines.push(`        self.addLink('${nameById.get(link.source)}', '${nameById.get(link.target)}')`);
-  }
+  topology.links.forEach((link, index) => {
+    const params = [
+      ["params1", interfaceAddress.get(`${index}|${link.source}`)],
+      ["params2", interfaceAddress.get(`${index}|${link.target}`)],
+    ].filter(([, address]) => address).map(([key, address]) => `${key}={'ip': ${py(address!)}}`);
+    lines.push(`        self.addLink(${[py(name(link.source)), py(name(link.target)), ...params].join(", ")})`);
+  });
 
   lines.push(
     "",
     "",
-    "def run():",
+    "def run(managed):",
     "    net = Mininet(topo=GeneratedTopology(), controller=None)",
+    "",
     "    def handle_stop(_signum, _frame):",
     "        # Só o primeiro pedido interrompe; os seguintes não podem cortar o net.stop() no meio.",
-    "        signal.signal(signal.SIGTERM, signal.SIG_IGN)",
-    "        signal.signal(signal.SIGHUP, signal.SIG_IGN)",
-    "        signal.signal(signal.SIGINT, signal.SIG_IGN)",
+    "        for stop_signal in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):",
+    "            signal.signal(stop_signal, signal.SIG_IGN)",
     "        raise KeyboardInterrupt()",
     "",
     "    signal.signal(signal.SIGTERM, handle_stop)",
     "    signal.signal(signal.SIGHUP, handle_stop)",
-    "    if '--managed' in sys.argv:",
+    "    if managed:",
     "        # Executado pelo Mininet-WEB: fechar o stdin também encerra a rede.",
     "        def watch_stdin():",
     "            sys.stdin.read()",
@@ -121,10 +179,13 @@ export function generateManagedPython(value: unknown): string {
     "        threading.Thread(target=watch_stdin, daemon=True).start()",
     "    try:",
     "        net.start()",
-    "        nodes = {node.name: node.pid for node in net.hosts + net.switches}",
-    `        print('${RUNTIME_READY_MARKER} ' + json.dumps(nodes), flush=True)`,
-    "        while True:",
-    "            time.sleep(1)",
+    "        if managed:",
+    "            nodes = {node.name: node.pid for node in net.hosts + net.switches}",
+    `            print('${RUNTIME_READY_MARKER} ' + json.dumps(nodes), flush=True)`,
+    "            while True:",
+    "                time.sleep(1)",
+    "        else:",
+    "            CLI(net)",
     "    except KeyboardInterrupt:",
     "        pass",
     "    finally:",
@@ -139,7 +200,7 @@ export function generateManagedPython(value: unknown): string {
     "",
     "if __name__ == '__main__':",
     "    setLogLevel('info')",
-    "    run()",
+    "    run('--managed' in sys.argv)",
     "",
   );
   return lines.join("\n");

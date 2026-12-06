@@ -5,6 +5,7 @@ import morgan from "morgan";
 import swaggerUi from "swagger-ui-express";
 
 import { listComponents } from "./controllers/components.controller.js";
+import { plan as planTopology } from "./controllers/topology.controller.js";
 import swaggerSpec from "./docs/swagger.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandlers.js";
 import { corsMiddleware } from "./middlewares/cors.js";
@@ -31,6 +32,7 @@ app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 app.get("/api/components", listComponents);
+app.post("/api/topology/plan", planTopology);
 app.get("/api/docs.json", (_req, res) => res.json(swaggerSpec));
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   customSiteTitle: "Mininet-WEB API",

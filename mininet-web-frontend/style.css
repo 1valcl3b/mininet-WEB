@@ -328,8 +328,12 @@ h1 {
 }
 
 .link-line {
-    stroke: var(--line);
+    stroke: var(--net-color, var(--line));
     stroke-width: 2;
+}
+
+.link-line.p2p {
+    stroke-dasharray: 6 4;
 }
 
 .link-line.selected {
@@ -475,7 +479,7 @@ h1 {
 .bottom-panel {
     height: 128px;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr);
     border-top: 1px solid var(--border-dark);
     background: #f7f8fa;
     flex-shrink: 0;
@@ -1145,4 +1149,86 @@ h1 {
 
 .terminal-pane[hidden] {
     display: none;
+}
+
+/* =========================
+   REDES (endereçamento automático)
+   ========================= */
+
+.network-node.in-network {
+    border-top: 3px solid var(--net-color);
+}
+
+.node-address {
+    position: absolute;
+    bottom: -29px;
+    padding: 0 3px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.85);
+    color: var(--net-color, var(--muted));
+    font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.link-address {
+    fill: var(--net-color, var(--muted));
+    font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    font-size: 9px;
+    font-weight: 700;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: #fff;
+    stroke-width: 3px;
+    pointer-events: none;
+}
+
+.networks-section {
+    border-right: 1px solid var(--border-dark);
+}
+
+.network-list {
+    height: calc(100% - 34px);
+    overflow-y: auto;
+    padding: 6px 12px;
+    font-size: 11px;
+}
+
+.network-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 19px;
+}
+
+.network-swatch {
+    width: 10px;
+    height: 10px;
+    flex-shrink: 0;
+    border-radius: 2px;
+}
+
+.network-item strong {
+    font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    font-size: 11px;
+}
+
+.network-detail,
+.network-empty {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.network-empty {
+    display: block;
+    padding-top: 8px;
+    white-space: normal;
+}
+
+.network-warning {
+    margin-top: 3px;
+    color: var(--danger);
 }

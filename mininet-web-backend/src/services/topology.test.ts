@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { generateManagedPython, validateTopology } from "./topology.js";
+import { planAddressing } from "./addressing.js";
+import { generateTopologyScript, validateTopology } from "./topology.js";
 
-const topology = {
+type NodeType = "host" | "switch" | "router" | "controller" | "nat";
+
+/** Monta uma topologia a partir de "a-b" e ids no formato tipo-N. */
+function topo(nodes: string[], links: string[]) {
+  return validateTopology({
+    version: 1,
+    nodes: nodes.map((id) => ({ id, type: id.split("-")[0] as NodeType, x: 0, y: 0 })),
+    links: links.map((pair) => {
+      const [source, target] = pair.split(" ");
+      return { source, target };
+    }),
+  });
+}
+
+const simple = {
   version: 1,
   nodes: [
     { id: "host-1", type: "host", x: 30, y: 40 },
@@ -12,25 +27,93 @@ const topology = {
   links: [{ source: "host-1", target: "switch-1" }],
 };
 
-describe("topology service", () => {
-  it("gera script Mininet gerenciado a partir da topologia validada", () => {
-    const source = generateManagedPython(topology);
-    assert.match(source, /self\.addHost\('host_1', cls=Host\)/);
+describe("endereçamento automático", () => {
+  it("um roteador entre duas redes: sub-redes, IPs e gateways", () => {
+    const plan = planAddressing(topo(
+      ["host-1", "host-2", "switch-1", "router-1", "switch-2", "host-3"],
+      ["host-1 switch-1", "host-2 switch-1", "switch-1 router-1", "router-1 switch-2", "switch-2 host-3"],
+    ));
+
+    assert.deepEqual(plan.networks.map((n) => [n.subnet, n.gateway, n.members]), [
+      ["10.0.1.0/24", "10.0.1.1", ["host-1", "host-2", "switch-1"]],
+      ["10.0.2.0/24", "10.0.2.1", ["switch-2", "host-3"]],
+    ]);
+    assert.deepEqual(plan.interfaces.map((i) => i.address), ["10.0.1.1/24", "10.0.2.1/24"]);
+    const byId = new Map(plan.nodes.map((n) => [n.id, n]));
+    assert.equal(byId.get("host-1")!.address, "10.0.1.10/24");
+    assert.equal(byId.get("host-2")!.address, "10.0.1.11/24");
+    assert.equal(byId.get("host-3")!.address, "10.0.2.10/24");
+    assert.equal(byId.get("host-3")!.gateway, "10.0.2.1");
+    assert.equal(byId.get("switch-1")!.address, null);
+    assert.deepEqual(plan.routes, [], "redes diretamente ligadas dispensam rotas");
+  });
+
+  it("cadeia de roteadores: enlaces /30 e rotas pelo próximo salto", () => {
+    const plan = planAddressing(topo(
+      ["host-1", "router-1", "router-2", "router-3", "host-2"],
+      ["host-1 router-1", "router-1 router-2", "router-2 router-3", "router-3 host-2"],
+    ));
+
+    assert.deepEqual(plan.networks.map((n) => n.subnet), ["10.0.1.0/24", "10.0.2.0/24", "10.255.0.0/30", "10.255.0.4/30"]);
+    const routes = plan.routes.map((r) => `${r.routerId}: ${r.destination} via ${r.via}`);
+    assert.deepEqual(routes, [
+      "router-1: 10.0.2.0/24 via 10.255.0.2",
+      "router-1: 10.255.0.4/30 via 10.255.0.2",
+      "router-2: 10.0.1.0/24 via 10.255.0.1",
+      "router-2: 10.0.2.0/24 via 10.255.0.6",
+      "router-3: 10.0.1.0/24 via 10.255.0.5",
+      "router-3: 10.255.0.0/30 via 10.255.0.5",
+    ]);
+  });
+
+  it("rede sem roteador recebe endereços, mas não tem gateway", () => {
+    const plan = planAddressing(topo(["host-1", "switch-1", "host-2"], ["host-1 switch-1", "host-2 switch-1"]));
+    assert.equal(plan.networks[0]!.gateway, null);
+    assert.equal(plan.nodes[0]!.address, "10.0.1.10/24");
+    assert.equal(plan.nodes[0]!.gateway, null);
+  });
+
+  it("avisa quando um roteador tem dois enlaces com a mesma rede", () => {
+    const plan = planAddressing(topo(
+      ["router-1", "switch-1", "switch-2"],
+      ["switch-1 switch-2", "router-1 switch-1", "router-1 switch-2"],
+    ));
+    assert.deepEqual(plan.interfaces.map((i) => i.address), ["10.0.1.1/24", null]);
+    assert.match(plan.warnings[0]!, /router_1 tem mais de um enlace/);
+  });
+});
+
+describe("topo.py gerado", () => {
+  it("usa o roteador Linux com endereços, gateway e rotas do plano", () => {
+    const source = generateTopologyScript(topo(
+      ["host-1", "router-1", "router-2", "host-2"],
+      ["host-1 router-1", "router-1 router-2", "router-2 host-2"],
+    ));
+    assert.match(source, /class LinuxRouter\(Node\):/);
+    assert.match(source, /self\.cmd\('sysctl -w net\.ipv4\.ip_forward=1'\)/);
+    assert.match(source, /self\.addHost\('host_1', cls=Host, ip='10\.0\.1\.10\/24', defaultRoute='via 10\.0\.1\.1'\)/);
+    assert.match(source, /self\.addNode\('router_1', cls=LinuxRouter, ip=None, routes=\[\('10\.0\.2\.0\/24', '10\.255\.0\.2'\)\]\)/);
+    assert.match(source, /self\.addLink\('host_1', 'router_1', params2=\{'ip': '10\.0\.1\.1\/24'\}\)/);
+    assert.match(source, /self\.addLink\('router_1', 'router_2', params1=\{'ip': '10\.255\.0\.1\/30'\}, params2=\{'ip': '10\.255\.0\.2\/30'\}\)/);
+  });
+
+  it("serve para o Mininet-WEB (--managed) e para rodar à parte (CLI)", () => {
+    const source = generateTopologyScript(simple);
     assert.match(source, /self\.addSwitch\('switch_1', cls=OVSSwitch, failMode='standalone'\)/);
-    assert.match(source, /self\.addLink\('host_1', 'switch_1'\)/);
     assert.match(source, /signal\.signal\(signal\.SIGTERM, handle_stop\)/);
-    assert.doesNotMatch(source, /from mininet\.cli import CLI/);
     assert.match(source, /print\('MININET_WEB_READY ' \+ json\.dumps\(nodes\), flush=True\)/);
+    assert.match(source, /else:\n\s+CLI\(net\)/);
+    assert.match(source, /run\('--managed' in sys\.argv\)/);
   });
 
   it("rejeita identificadores e enlaces inválidos antes de gerar código", () => {
     assert.throws(() => validateTopology({
-      ...topology,
+      ...simple,
       nodes: [{ id: "host; import os", type: "host", x: 0, y: 0 }],
       links: [],
     }), /Formato de topologia inválido/);
     assert.throws(() => validateTopology({
-      ...topology,
+      ...simple,
       links: [{ source: "host-1", target: "missing" }],
     }), /Formato de topologia inválido/);
   });

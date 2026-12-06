@@ -65,6 +65,22 @@ describe("API e autenticação", () => {
     })).status, 409);
   });
 
+  it("calcula o plano de endereçamento e o topo.py sem autenticação", async () => {
+    const response = await http.post("/api/topology/plan").send({
+      version: 1,
+      nodes: [
+        { id: "host-1", type: "host", x: 0, y: 0 },
+        { id: "router-1", type: "router", x: 0, y: 0 },
+        { id: "host-2", type: "host", x: 0, y: 0 },
+      ],
+      links: [{ source: "host-1", target: "router-1" }, { source: "router-1", target: "host-2" }],
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.plan.networks.map((n: { subnet: string }) => n.subnet), ["10.0.1.0/24", "10.0.2.0/24"]);
+    assert.match(response.body.python, /class LinuxRouter\(Node\)/);
+    assert.equal((await http.post("/api/topology/plan").send({ version: 1, nodes: [], links: [] })).status, 400);
+  });
+
   it("bloqueia origens que não foram configuradas", async () => {
     const response = await http.get("/api/health").set("Origin", "https://example.test");
     assert.equal(response.status, 403);

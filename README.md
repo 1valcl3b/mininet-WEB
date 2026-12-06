@@ -64,3 +64,12 @@ Informações complementares podem ser obtidas em [Informações Adicionais](./d
 4. Clique em um nó para abrir o terminal dele: um shell `root` no namespace do nó (equivale a `mnexec -a <pid> bash`). Vários terminais ficam em abas na janela flutuante.
 5. Enquanto a rede roda, o diagrama fica somente leitura. **Run > Stop Topology** derruba a rede (`net.stop()`) e fecha os terminais. Se o backend cair ou o agente for encerrado, a rede também é derrubada.
 
+## Redes e roteadores
+
+O endereçamento é automático e derivado do desenho; o painel **Networks** e as cores do diagrama mostram o resultado.
+
+- **O roteador separa redes.** Tirando os roteadores, cada grupo de hosts e switches ligados entre si é uma rede e recebe `10.0.N.0/24`. Um enlace direto entre dois roteadores é uma rede ponto a ponto `/30` em `10.255.0.0/16` (linha tracejada).
+- **Endereços:** numa rede, os roteadores ficam com `.1`, `.2`…, e os hosts começam em `.10`. O gateway de cada host é o primeiro roteador da rede dele. Uma rede sem roteador recebe endereços, mas fica isolada.
+- **Roteamento:** cada roteador é um `LinuxRouter` (encaminhamento IP ligado, como no exemplo `linuxrouter.py` do Mininet). Para as redes que não estão ligadas a ele, o Mininet-WEB calcula o próximo salto pelo menor caminho entre roteadores e instala rotas estáticas (`ip route add`).
+- O `topo.py` exportado (**File > Export topo.py**) é o mesmo que o Mininet-WEB executa, e pode ser rodado à parte com `sudo python3 topo.py`, que abre o CLI do Mininet.
+

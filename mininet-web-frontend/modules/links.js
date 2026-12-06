@@ -36,5 +36,17 @@ export function updateLinks(links) {
         link.element.setAttribute("y1", y1);
         link.element.setAttribute("x2", x2);
         link.element.setAttribute("y2", y2);
+
+        // IP da interface do roteador, perto da ponta dele e um pouco acima da linha.
+        (link.labels || []).forEach(({ element, end }) => {
+            const [fromX, fromY, toX, toY] = end === "source" ? [x1, y1, x2, y2] : [x2, y2, x1, y1];
+            const length = Math.hypot(toX - fromX, toY - fromY) || 1;
+            const distance = Math.min(62, length * 0.4);
+            const normalX = -(toY - fromY) / length;
+            const normalY = (toX - fromX) / length;
+            const side = normalY > 0 ? -1 : 1;
+            element.setAttribute("x", fromX + (toX - fromX) / length * distance + normalX * 9 * side);
+            element.setAttribute("y", fromY + (toY - fromY) / length * distance + normalY * 9 * side + 3);
+        });
     });
 }

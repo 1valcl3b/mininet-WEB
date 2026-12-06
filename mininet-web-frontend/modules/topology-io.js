@@ -29,73 +29,9 @@ export function downloadTopology(links, showToast) {
     showToast("Topology saved.");
 }
 
-function getPythonName(node) {
-    return node.dataset.id.replace(/[^a-zA-Z0-9_]/g, "_");
-}
-
-export function generatePythonTopology(links) {
-    const nodes = [...document.querySelectorAll(".network-node")];
-    const lines = [
-        "#!/usr/bin/env python3",
-        "from mininet.net import Mininet",
-        "from mininet.node import Host, Node, OVSSwitch",
-        "from mininet.nodelib import NAT",
-        "from mininet.topo import Topo",
-        "from mininet.cli import CLI",
-        "from mininet.log import setLogLevel",
-        "",
-        "",
-        "class GeneratedTopology(Topo):",
-        "    def build(self):"
-    ];
-
-    if (!nodes.length) {
-        lines.push("        pass");
-    }
-
-    nodes.forEach(node => {
-        const name = getPythonName(node);
-        const type = node.dataset.type;
-
-        if (type === "switch") {
-            lines.push(`        self.addSwitch('${name}', cls=OVSSwitch, failMode='standalone')`);
-        } else if (type === "nat") {
-            lines.push(`        self.addNode('${name}', cls=NAT)`);
-        } else if (type === "router") {
-            lines.push(`        self.addNode('${name}', cls=Node)`);
-        } else {
-            if (type === "controller") {
-                lines.push("        # mininet-web-type: controller");
-            }
-            lines.push(`        self.addHost('${name}', cls=Host)`);
-        }
-    });
-
-    links.forEach(link => {
-        lines.push(`        self.addLink('${getPythonName(link.source)}', '${getPythonName(link.target)}')`);
-    });
-
-    lines.push(
-        "",
-        "",
-        "def run():",
-        "    net = Mininet(topo=GeneratedTopology(), controller=None)",
-        "    net.start()",
-        "    CLI(net)",
-        "    net.stop()",
-        "",
-        "",
-        "if __name__ == '__main__':",
-        "    setLogLevel('info')",
-        "    run()",
-        ""
-    );
-
-    return lines.join("\n");
-}
-
-export function exportPythonTopology(links, showToast) {
-    const blob = new Blob([generatePythonTopology(links)], { type: "text/x-python" });
+/** Baixa o topo.py gerado pelo backend (o mesmo arquivo que o agente executa). */
+export function exportPythonTopology(code, showToast) {
+    const blob = new Blob([code], { type: "text/x-python" });
     const url = URL.createObjectURL(blob);
     const download = document.createElement("a");
 
@@ -133,18 +69,20 @@ export function parsePythonTopology(source) {
             return;
         }
 
-        let nodeMatch = trimmed.match(/^self\.addHost\('([A-Za-z_]\w*)', cls=Host\)$/);
+        // Endereços, gateways e rotas (ip=..., routes=..., params1=...) são derivados do desenho:
+        // o parser só precisa dos nomes, tipos e enlaces, e ignora esses argumentos.
+        let nodeMatch = trimmed.match(/^self\.addHost\('([A-Za-z_]\w*)', cls=Host(?:, .*)?\)$/);
         let type = pendingType || "host";
         if (!nodeMatch) {
             nodeMatch = trimmed.match(/^self\.addSwitch\('([A-Za-z_]\w*)', cls=OVSSwitch, failMode='standalone'\)$/);
             type = "switch";
         }
         if (!nodeMatch) {
-            nodeMatch = trimmed.match(/^self\.addNode\('([A-Za-z_]\w*)', cls=NAT\)$/);
+            nodeMatch = trimmed.match(/^self\.addNode\('([A-Za-z_]\w*)', cls=NAT(?:, .*)?\)$/);
             type = "nat";
         }
         if (!nodeMatch) {
-            nodeMatch = trimmed.match(/^self\.addNode\('([A-Za-z_]\w*)', cls=Node\)$/);
+            nodeMatch = trimmed.match(/^self\.addNode\('([A-Za-z_]\w*)', cls=(?:Node|LinuxRouter)(?:, .*)?\)$/);
             type = "router";
         }
 
@@ -163,7 +101,7 @@ export function parsePythonTopology(source) {
         }
 
         pendingType = null;
-        const linkMatch = trimmed.match(/^self\.addLink\('([A-Za-z_]\w*)', '([A-Za-z_]\w*)'\)$/);
+        const linkMatch = trimmed.match(/^self\.addLink\('([A-Za-z_]\w*)', '([A-Za-z_]\w*)'(?:, .*)?\)$/);
         if (linkMatch) {
             if (!insideBuild) {
                 throw new Error("As declarações de enlaces devem estar dentro de build().");

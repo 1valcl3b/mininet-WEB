@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import HttpError from "../errors/HttpError.js";
 import type { Topology } from "../schemas/topology.schema.js";
 import { onJsonLines, openAgentConnection } from "./agentClient.js";
-import { generateManagedPython, mininetName, RUNTIME_READY_MARKER } from "./topology.js";
+import { generateTopologyScript, mininetName, RUNTIME_READY_MARKER } from "./topology.js";
 
 const backendDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const topologyFile = path.join(backendDirectory, "topo.py");
@@ -135,7 +135,7 @@ export async function startTopology(topology: Topology, userId: string, projectI
     throw new HttpError("Já existe uma topologia em execução ou iniciando.", 409);
   }
 
-  const script = generateManagedPython(topology);
+  const script = generateTopologyScript(topology);
   runtime.phase = "starting";
   runtime.ownerId = userId;
   runtime.projectId = projectId;

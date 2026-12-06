@@ -27,6 +27,12 @@ const swaggerSpec = {
     "/projects/{id}/history": { get: { summary: "Histórico de configurações", security: [{ bearerAuth: [] }] } },
     "/projects/{id}/start": { post: { summary: "Iniciar topologia local", security: [{ bearerAuth: [] }] } },
     "/projects/{id}/stop": { post: { summary: "Parar topologia local", security: [{ bearerAuth: [] }] } },
+    "/topology/plan": {
+      post: {
+        summary: "Plano de endereçamento (redes, IPs, rotas) e topo.py de uma topologia",
+        description: "Corpo: a topologia { version, nodes, links }. Não salva nada.",
+      },
+    },
     "/runtime/status": { get: { summary: "Estado da rede em execução e nós provisionados", security: [{ bearerAuth: [] }] } },
     "/runtime/terminals": {
       post: {
