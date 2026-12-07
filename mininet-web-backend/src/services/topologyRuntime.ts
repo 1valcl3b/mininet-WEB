@@ -1,7 +1,4 @@
-import { writeFile } from "node:fs/promises";
 import type net from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import HttpError from "@/errors/HttpError.ts";
 import type { Topology } from "@/schemas/topology.schema.ts";
@@ -9,8 +6,6 @@ import { type AddressPlan, planAddressing } from "@/services/addressing.ts";
 import { onJsonLines, openAgentConnection } from "@/lib/agentClient.ts";
 import { generateTopologyScript, mininetName, RUNTIME_READY_MARKER } from "@/services/topology.ts";
 
-const backendDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const topologyFile = path.join(backendDirectory, "topo.py");
 const outputLimit = 8000;
 /** O agente dá 20 s ao net.stop() antes de forçar; avisamos um pouco depois disso. */
 const stopWarningMs = 25_000;
@@ -152,8 +147,9 @@ export async function startTopology(topology: Topology, userId: string, projectI
   runtime.message = "";
   runtime.nodes = new Map();
   try {
-    await writeFile(topologyFile, script, { encoding: "utf8", mode: 0o644 });
-    attachRun(await openAgentConnection({ type: "run", script: topologyFile }));
+    // O conteúdo vai pelo socket (e não um caminho): a API pode rodar num container,
+    // e o agente, no host, grava o script num diretório do root antes de executar.
+    attachRun(await openAgentConnection({ type: "run", source: script }));
     return getRuntimeStatus(userId);
   } catch (error) {
     runtime.phase = "stopped";

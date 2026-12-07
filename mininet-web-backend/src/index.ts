@@ -55,8 +55,11 @@ const isMainModule = process.argv[1] !== undefined &&
 
 if (isMainModule) {
   const port = Number(process.env.PORT ?? 3000);
-  const server = app.listen(port, "127.0.0.1", () => {
-    console.log(`Mininet-WEB API listening at http://127.0.0.1:${port}`);
+  // Fora de container, só a própria máquina acessa a API (ela comanda o agente root).
+  // No container é preciso 0.0.0.0, e o compose publica a porta só em 127.0.0.1 do host.
+  const host = process.env.HOST ?? "127.0.0.1";
+  const server = app.listen(port, host, () => {
+    console.log(`Mininet-WEB API listening at http://${host}:${port}`);
   });
   attachTerminalServer(server);
 

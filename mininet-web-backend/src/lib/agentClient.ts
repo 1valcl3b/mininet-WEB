@@ -8,7 +8,7 @@ import HttpError from "@/errors/HttpError.ts";
  */
 
 export const agentSocketPath = process.env.MININET_WEB_AGENT_SOCKET ?? "/run/mininet-web/agent.sock";
-const AGENT_HINT = "Inicie o backend com 'npm run dev' (que sobe o agente) ou rode 'npm run agent' em outro terminal.";
+const AGENT_HINT = "Inicie o backend com 'npm run dev' (que sobe o agente) ou rode 'npm run agent' em outro terminal; com Docker, rode 'npm run agent' no host antes do 'docker compose up'.";
 
 function agentError(error: NodeJS.ErrnoException): HttpError {
   if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {

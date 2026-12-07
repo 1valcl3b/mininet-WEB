@@ -1,0 +1,86 @@
+# Mininet-WEB em containers: o backend (API Express + SQLite num volume) e o frontend (nginx).
+#
+# O jeito mais simples de subir tudo é o script da raiz: ./mininet-web.sh up
+#
+# O Mininet NÃO roda aqui. Ele precisa do kernel, dos namespaces e do OVS do host, então
+# continua na máquina, com o agente root. Antes de subir os containers, no host:
+#
+#   cd mininet-web-backend && npm run agent        (pede a senha do sudo; deixe o terminal aberto)
+#
+# Depois, na raiz do repositório:
+#
+#   docker compose up --build
+#
+# Aplicação em http://127.0.0.1:8181 e API em http://127.0.0.1:3000 (docs em /api/docs).
+
+# Nome fixo do projeto: não depende do nome da pasta em que o repositório foi clonado.
+name: mininet-web
+
+services:
+  backend:
+    container_name: mininet-web-backend
+    image: mininet-web-backend
+    build:
+      context: ./mininet-web-backend
+      # O processo da API precisa ter o mesmo UID do usuário que iniciou o agente:
+      # o agente só aceita conexões dele. Se o seu `id -u` não for 1000, exporte
+      # MININET_WEB_UID e MININET_WEB_GID antes do `docker compose up --build`.
+      args:
+        APP_UID: ${MININET_WEB_UID:-1000}
+        APP_GID: ${MININET_WEB_GID:-1000}
+
+    # Só a própria máquina alcança a API: ela comanda o agente root do host.
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    # O mesmo `.env` da API fora do container (JWT_SECRET, ALLOWED_ORIGINS...).
+    # Ele é lido pelo Compose e repassado ao processo; não entra na imagem.
+    env_file:
+      - ./mininet-web-backend/.env
+
+    # Vence o `env_file`: sem isso, o DATABASE_URL do `.env` apontaria para fora do volume.
+    environment:
+      DATABASE_URL: file:/app/data/db.sqlite
+      HOST: 0.0.0.0
+      MININET_WEB_AGENT_SOCKET: /run/mininet-web/agent.sock
+      # A página é servida pelo frontend na 8181; a 5500 fica para quem usa o Live Server.
+      ALLOWED_ORIGINS: http://127.0.0.1:8181,http://localhost:8181,http://127.0.0.1:5500,http://localhost:5500
+
+    volumes:
+      # O banco SQLite: sobrevive a `docker compose down` e a reconstruções da imagem.
+      - backend-data:/app/data
+      # O socket do agente root, que roda no host. É a única ponte entre o container e o Mininet.
+      - /run/mininet-web:/run/mininet-web
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+    restart: unless-stopped
+
+  frontend:
+    container_name: mininet-web-frontend
+    image: mininet-web-frontend
+    build: ./mininet-web-frontend
+
+    # A página da aplicação. O nginx escuta na 80 dentro do container.
+    ports:
+      - "127.0.0.1:8181:80"
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
+volumes:
+  backend-data:
+    # Nome do volume criado pela primeira versão deste compose: mantido para não perder
+    # os usuários e projetos já gravados.
+    name: mininet-web_api-data

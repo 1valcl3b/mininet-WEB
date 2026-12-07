@@ -1,0 +1,24 @@
+# O que NÃO entra na imagem.
+#
+# node_modules da máquina é reinstalado pelo `npm ci`; o `.env` tem o JWT_SECRET,
+# e o que entra na imagem vai junto para onde a imagem for.
+node_modules
+dist
+.env
+.env.test
+
+# Os bancos de desenvolvimento e de teste ficam na máquina; o do container nasce da migração.
+prisma/*.db
+prisma/*.db-journal
+
+# O agente root e o launcher do `npm run dev` rodam no host, nunca no container.
+scripts
+topo.py
+
+.git
+.gitignore
+Dockerfile
+.dockerignore
+requests.http
+db.json
+README.md

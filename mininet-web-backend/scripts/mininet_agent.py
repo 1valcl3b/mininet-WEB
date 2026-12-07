@@ -13,8 +13,8 @@ Só o usuário que chamou o sudo (SUDO_UID) e o root conseguem usar o socket:
 o diretório é 0700, o socket 0600, e cada conexão é conferida por SO_PEERCRED.
 
 Protocolo: a conexão começa com uma linha JSON.
-  {"type": "ping"}                      -> {"ok": true}
-  {"type": "run", "script": "/abs/topo.py"}
+  {"type": "ping"}                      -> {"ok": true, "version": N, "pid": N}
+  {"type": "run", "source": "<conteúdo do topo.py>"}
       -> linhas {"event": "output", "data": "..."} e, no fim, {"event": "exit", "code": N}
          ou {"event": "error", "message": "..."}. Fechar a escrita da conexão para a rede.
   {"type": "terminal", "pid": N, "name": "host_1"}
@@ -40,7 +40,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 SOCKET_PATH = os.environ.get("MININET_WEB_AGENT_SOCKET", "/run/mininet-web/agent.sock")
-LOG_PATH = os.path.join(os.path.dirname(SOCKET_PATH), "agent.log")
+RUN_DIR = os.path.dirname(SOCKET_PATH)
+LOG_PATH = os.path.join(RUN_DIR, "agent.log")
+# O backend manda o conteúdo do topo.py (e não um caminho): assim ele pode rodar num container,
+# onde os caminhos não existem no host. O agente grava o script aqui, num diretório só do root.
+SCRIPT_DIR = os.path.join(RUN_DIR, "scripts")
+MAX_HEADER_BYTES = 4 * 1024 * 1024
+# Sobe quando o protocolo muda (2: o "run" recebe o conteúdo do script). O mininet-web.sh
+# usa para detectar um agente antigo ainda rodando.
+PROTOCOL_VERSION = 2
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 BRIDGE = os.path.join(SCRIPTS_DIR, "pty_bridge.py")
 READY_MARKER = "MININET_WEB_READY"
@@ -65,13 +73,19 @@ def send_json(conn, lock, payload):
 
 
 def read_header(conn):
-    # Lê byte a byte até o \n: o que vem depois pertence ao fluxo do terminal.
+    # Lê até o \n sem consumir nada além dele: o que vem depois pertence ao fluxo do terminal.
+    # MSG_PEEK espia o que chegou; o recv seguinte tira só até o fim da linha.
     data = b""
-    while not data.endswith(b"\n"):
-        chunk = conn.recv(1)
-        if not chunk or len(data) > 65536:
+    while True:
+        chunk = conn.recv(65536, socket.MSG_PEEK)
+        if not chunk:
             return None
-        data += chunk
+        newline = chunk.find(b"\n")
+        data += conn.recv(newline + 1 if newline >= 0 else len(chunk))
+        if newline >= 0:
+            break
+        if len(data) > MAX_HEADER_BYTES:
+            return None
     try:
         header = json.loads(data)
     except ValueError:
@@ -105,13 +119,26 @@ def stop_run(run):
             continue
 
 
+def write_script(source):
+    """Grava o topo.py recebido num diretório do root (0700) e devolve o caminho."""
+    os.makedirs(SCRIPT_DIR, mode=0o700, exist_ok=True)
+    os.chown(SCRIPT_DIR, 0, 0)
+    os.chmod(SCRIPT_DIR, 0o700)
+    path = os.path.join(SCRIPT_DIR, "topo.py")
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+        target.write(source)
+    return path
+
+
 def handle_run(conn, header):
     global current_run
     send_lock = threading.Lock()
-    script = header.get("script")
-    if not isinstance(script, str) or not os.path.isabs(script) or not os.path.isfile(script):
-        send_json(conn, send_lock, {"event": "error", "message": "Script de topologia inválido."})
+    source = header.get("source")
+    if not isinstance(source, str) or not source.strip():
+        send_json(conn, send_lock, {"event": "error", "message": "Script de topologia inválido. Reinicie o agente se ele for de uma versão anterior."})
         return
+    script = write_script(source)
 
     with state_lock:
         if current_run is not None:
@@ -248,7 +275,7 @@ class Handler(socketserver.BaseRequestHandler):
         kind = header.get("type")
         try:
             if kind == "ping":
-                send_json(conn, threading.Lock(), {"ok": True})
+                send_json(conn, threading.Lock(), {"ok": True, "version": PROTOCOL_VERSION, "pid": os.getpid()})
             elif kind == "run":
                 handle_run(conn, header)
             elif kind == "terminal":
@@ -344,11 +371,13 @@ def main():
     parser = argparse.ArgumentParser(description="Agente root do Mininet-WEB")
     parser.add_argument("--daemon", action="store_true", help="rodar em segundo plano (log em agent.log)")
     parser.add_argument("--owner-pid", type=int, help="encerrar quando este processo terminar")
+    parser.add_argument("--allow-uid", type=int,
+                        help="uid que pode usar o socket (padrão: quem chamou o sudo). Use ao rodar pelo systemd")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
         sys.exit("O agente precisa de root: rode 'npm run dev' ou 'npm run agent'.")
-    allowed_uid = int(os.environ.get("SUDO_UID", "0"))
+    allowed_uid = args.allow_uid if args.allow_uid is not None else int(os.environ.get("SUDO_UID", "0"))
 
     prepare_directory()
     if agent_is_running():
