@@ -28,12 +28,12 @@
 - [x] Seleção e exclusão de componentes
 - [x] Atalhos de teclado para operações comuns
 - [ ] Edição das propriedades dos componentes
-- [ ] Movimentação e organização dos componentes na topologia 
-- [ ] Salvamento e carregamento de topologias
-- [ ] Exportação da topologia para scripts Python do Mininet
-- [ ] Módulo de provisionamento
-- [ ] Execução de topologias diretamente pelo Mininet-WEB
+- [x] Movimentação e organização dos componentes na topologia 
+- [x] Salvamento e carregamento de topologias
+- [x] Exportação da topologia para scripts Python do Mininet
+- [x] Módulo de provisionamento
+- [x] Execução de topologias diretamente pelo Mininet-WEB
 - [ ] Visualização do estado dos componentes e enlaces
-- [ ] Execução de testes de conectividade, como Pingall
+- [x] Execução de testes de conectividade, como Pingall
 - [ ] Monitoramento dos experimentos em execução
-- [ ] Histórico e gerenciamento de experimentos
+- [x] Histórico e gerenciamento de experimentos
